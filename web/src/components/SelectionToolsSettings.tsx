@@ -114,9 +114,9 @@ export function SelectionToolsSettings() {
   }
 
   return (
-    <section className="grid gap-5" aria-labelledby="selection-tools-heading">
+    <section className="grid min-w-0 grid-cols-1 gap-5" aria-labelledby="selection-tools-heading">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">AI · 划词工具</p>
           <h1 id="selection-tools-heading" className="m-0 mt-1 font-serif text-3xl font-semibold tracking-tight text-foreground">
             划词工具
@@ -148,7 +148,7 @@ export function SelectionToolsSettings() {
         </div>
       )}
       {!toolsQuery.isPending && !toolsQuery.error && displayTools.length > 0 && (
-        <ul className="grid gap-2" aria-label="划词工具列表">
+        <ul className="m-0 grid min-w-0 grid-cols-1 gap-2 p-0" aria-label="划词工具列表">
           {displayTools.map((tool) => (
             <li
               key={tool.id}
@@ -158,14 +158,14 @@ export function SelectionToolsSettings() {
               onDrop={(event) => handleDrop(tool.id, event)}
               onDragEnd={endDrag}
               className={cn(
-                'flex cursor-grab items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm active:cursor-grabbing',
+                'flex min-w-0 cursor-grab items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm active:cursor-grabbing max-md:flex-wrap max-md:gap-y-2 max-md:px-3',
                 dropTarget === tool.id && 'border-primary/60 bg-primary/5',
                 !tool.enabled && 'opacity-70',
               )}
             >
               <GripVertical className="size-4 shrink-0 text-muted-foreground/60" aria-hidden="true" />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <span className="truncate text-sm font-semibold text-foreground">{tool.name}</span>
                   <span
                     className={cn(
@@ -180,7 +180,7 @@ export function SelectionToolsSettings() {
                   {tool.prompt_template}
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1 max-md:w-full max-md:justify-end max-md:border-t max-md:border-border/50 max-md:pt-2">
                 <Button variant="ghost" size="sm" aria-label={`${tool.enabled ? '停用' : '启用'} ${tool.name}`} onClick={() => toggleMutation.mutate(tool)}>
                   {tool.enabled ? '停用' : '启用'}
                 </Button>

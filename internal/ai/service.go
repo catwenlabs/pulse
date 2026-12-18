@@ -12,11 +12,13 @@ import (
 
 type ServiceOptions struct {
 	MaxDigestStories int
+	Profiles         ProfileManager
 }
 
 type Service struct {
 	store            Store
 	provider         Provider
+	profiles         ProfileManager
 	maxDigestStories int
 }
 
@@ -28,6 +30,7 @@ func NewService(store Store, provider Provider, options ServiceOptions) *Service
 	return &Service{
 		store:            store,
 		provider:         provider,
+		profiles:         options.Profiles,
 		maxDigestStories: maxStories,
 	}
 }
@@ -51,7 +54,15 @@ func (service *Service) RequestStorySummary(ctx context.Context, storyID string,
 	}
 	var requestedProfile string
 	if len(profileOverride) > 0 && profileOverride[0] != "" {
-		resolved, err := ResolveProfile(profileOverride[0])
+		var (
+			resolved SummaryProfile
+			err      error
+		)
+		if service.profiles != nil {
+			resolved, err = service.profiles.ResolveProfile(ctx, profileOverride[0])
+		} else {
+			resolved, err = ResolveProfile(profileOverride[0])
+		}
 		if err != nil {
 			return JobReceipt{}, err
 		}

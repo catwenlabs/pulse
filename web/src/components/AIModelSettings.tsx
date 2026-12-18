@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Loader2, PlugZap, Sparkles, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Loader2, PlugZap, XCircle } from 'lucide-react'
 
 import * as api from '../api'
 import type { AIProviderMode, AIProviderSettingsInput, AIProviderTestResult } from '../api'
@@ -154,51 +154,51 @@ export function AIModelSettings() {
   const current = settingsQuery.data
 
   return (
-    <section className="rounded-xl border border-border bg-card p-6" aria-labelledby="ai-model-settings-title">
-      <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-            <Sparkles size={14} aria-hidden="true" />
-            AI MODEL PROVIDER
-          </p>
-          <h1 id="ai-model-settings-title" className="mt-1 text-xl font-semibold text-foreground">
+    <section className="grid min-w-0 grid-cols-1 gap-5" aria-labelledby="ai-model-settings-title">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">AI · 模型配置</p>
+          <h1 id="ai-model-settings-title" className="m-0 mt-1 font-serif text-3xl font-semibold tracking-tight text-foreground">
             AI 模型配置
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mb-0 mt-2 max-w-prose text-sm leading-6 text-muted-foreground">
             配置 OpenAI 兼容接口（如智谱 GLM、DeepSeek、OpenAI、通义千问、Ollama），保存后立即生效，无需重启服务。
           </p>
         </div>
         {current && (
-          <span className="rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+          <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground shadow-sm">
             {sourceLabels[current.source] ?? current.source}
           </span>
         )}
       </header>
 
       {current && !current.master_key_configured && (
-        <div className="mb-5 flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200" role="note">
+        <div className="flex min-w-0 items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200" role="note">
           <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <div>
+          <div className="min-w-0 break-words">
             <strong>未检测到 PULSE_MASTER_KEY</strong>：你可以直接点「测试连接」验证模型，但保存 API Key 需要先在根目录 <code className="rounded bg-muted px-1 py-0.5 text-xs">.env</code> 中设置 32 字节 Base64 的 <code className="rounded bg-muted px-1 py-0.5 text-xs">PULSE_MASTER_KEY</code>（如 <code className="rounded bg-muted px-1 py-0.5 text-xs">openssl rand -base64 32</code>）并重启后端。
           </div>
         </div>
       )}
 
       {settingsQuery.isPending && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          正在读取 AI 配置…
-        </p>
+        <div className="grid min-h-[160px] place-items-center rounded-xl border bg-card text-sm text-muted-foreground">
+          <span className="flex items-center gap-2">
+            <Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            正在读取 AI 配置…
+          </span>
+        </div>
       )}
 
       {settingsQuery.error && (
-        <p className="text-sm text-destructive" role="alert">
-          无法加载 AI 模型配置：{settingsQuery.error instanceof Error ? settingsQuery.error.message : '未知错误'}
-        </p>
+        <div className="grid min-h-[160px] place-items-center gap-2 rounded-xl border bg-card text-sm text-destructive" role="alert">
+          <span>无法加载 AI 模型配置：{settingsQuery.error instanceof Error ? settingsQuery.error.message : '未知错误'}</span>
+          <Button unstyled className="text-primary-hover underline" onClick={() => void settingsQuery.refetch()}>重试</Button>
+        </div>
       )}
 
       {!settingsQuery.isPending && !settingsQuery.error && (
-        <form className="grid gap-4" onSubmit={handleSubmit}>
+        <form className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border bg-card p-6 shadow-sm max-md:p-4" onSubmit={handleSubmit}>
           <div>
             <span className="mb-2 block text-xs font-medium text-muted-foreground">快捷预设（点击填充地址与模型）</span>
             <div className="flex flex-wrap gap-2">
@@ -221,7 +221,7 @@ export function AIModelSettings() {
               <span className="font-medium text-foreground">接口模式</span>
               <select
                 aria-label="接口模式"
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm text-foreground"
                 value={provider}
                 onChange={(event) => {
                   setProvider(event.target.value as AIProviderMode)

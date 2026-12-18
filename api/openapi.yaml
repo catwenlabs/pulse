@@ -394,16 +394,49 @@ paths:
   /ai/profiles:
     get:
       operationId: listAIProfiles
-      summary: List built-in AI summary profiles
+      summary: List built-in and custom AI summary profiles
       responses:
         "200":
-          description: Built-in summary profiles
+          description: Effective summary profiles
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: "#/components/schemas/SummaryProfile"
+  /ai/profiles/{profileId}:
+    parameters:
+      - name: profileId
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      operationId: saveAIProfile
+      summary: Create or update an AI summary profile (or customize a built-in profile)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SummaryProfileInput"
+      responses:
+        "200":
+          description: Saved summary profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SummaryProfile"
+        "400":
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteAIProfile
+      summary: Delete a custom profile or reset a built-in profile to defaults
+      responses:
+        "204":
+          description: Profile deleted or reset
+        "400":
+          $ref: "#/components/responses/Problem"
   /ai/settings:
     get:
       operationId: getAISettings
@@ -2063,12 +2096,10 @@ components:
           type: string
         primary:
           type: boolean
-    SummaryProfile:
+    SummaryProfileInput:
       type: object
-      required: [id, name, description, sampling, max_chars, blocks]
+      required: [name, sampling, max_chars, blocks]
       properties:
-        id:
-          type: string
         name:
           type: string
         description:
@@ -2094,6 +2125,25 @@ components:
                 type: boolean
               primary:
                 type: boolean
+        writing_rules:
+          type: string
+        triage_guidance:
+          type: string
+    SummaryProfile:
+      allOf:
+        - $ref: "#/components/schemas/SummaryProfileInput"
+        - type: object
+          required: [id, is_builtin]
+          properties:
+            id:
+              type: string
+            is_builtin:
+              type: boolean
+            customized:
+              type: boolean
+            updated_at:
+              type: string
+              format: date-time
     AIProviderSettings:
       type: object
       required: [provider, base_url, model, disable_thinking, has_api_key, master_key_configured, source]

@@ -111,6 +111,8 @@ func runContext(ctx context.Context, cfg config.Config, ready ...chan<- struct{}
 		MaxActiveJobs: cfg.AIMaxActiveJobs,
 	})
 	aiSettingsStore := postgresstore.NewAISettingsStore(pool, credentialCipher)
+	aiProfileStore := postgresstore.NewAIProfileStore(pool)
+	aiProfileService := ai.NewProfileService(aiProfileStore)
 	aiProvider := ai.NewDynamicProvider(nil)
 	aiSettingsService := ai.NewSettingsService(aiSettingsStore, aiProvider, ai.SettingsServiceOptions{
 		Fallback: ai.ProviderSettingsRecord{
@@ -130,6 +132,7 @@ func runContext(ctx context.Context, cfg config.Config, ready ...chan<- struct{}
 	}
 	aiService := ai.NewService(aiStore, aiProvider, ai.ServiceOptions{
 		MaxDigestStories: cfg.AIMaxDigestStories,
+		Profiles:         aiProfileService,
 	})
 	chatStore := postgresstore.NewAIChatStore(pool)
 	aiChatService := aichat.NewService(chatStore, chatStreamingProvider{provider: aiProvider}, aichat.ServiceOptions{
@@ -156,6 +159,7 @@ func runContext(ctx context.Context, cfg config.Config, ready ...chan<- struct{}
 		ruleStore,
 	)
 	backend = httpserver.WithAISettings(backend, aiSettingsService)
+	backend = httpserver.WithAIProfiles(backend, aiProfileService)
 	backend = httpserver.WithAIChat(backend, aiChatService)
 	backend = httpserver.WithDocuments(backend, documentStore)
 
@@ -184,6 +188,7 @@ func runContext(ctx context.Context, cfg config.Config, ready ...chan<- struct{}
 			aiProcessor := ai.NewProcessor(aiStore, aiProvider, ai.ProcessorOptions{
 				Lease:           lease,
 				MaxDigestTokens: cfg.AIMaxDigestOutputTokens,
+				Profiles:        aiProfileService,
 			})
 			aiRunner := worker.New(aiProcessor, owner+"-ai")
 			go func() {

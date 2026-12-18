@@ -1,5 +1,5 @@
 export type SourceKind = 'rss' | 'json-api' | 'html' | 'webhook' | 'manual' | 'file'
-export type SummaryProfileID = 'general' | 'tech-news' | 'tech-blog' | 'release'
+export type SummaryProfileID = string
 
 export interface Source {
   id: string
@@ -161,19 +161,29 @@ export interface SummaryBlock {
   primary?: boolean
 }
 
-export interface SummaryProfile {
-  id: SummaryProfileID
+export interface SummaryBlockSpec {
+  id: string
+  title: string
+  description: string
+  required: boolean
+  primary?: boolean
+}
+
+export interface SummaryProfileInput {
   name: string
   description: string
   sampling: 'prefix' | 'head-middle-tail'
   max_chars: number
-  blocks: Array<{
-    id: string
-    title: string
-    description: string
-    required: boolean
-    primary?: boolean
-  }>
+  blocks: SummaryBlockSpec[]
+  writing_rules: string
+  triage_guidance: string
+}
+
+export interface SummaryProfile extends SummaryProfileInput {
+  id: SummaryProfileID
+  is_builtin: boolean
+  customized?: boolean
+  updated_at?: string
 }
 
 export type AIProviderMode = 'disabled' | 'openai-compatible' | 'ollama'
@@ -571,6 +581,20 @@ export function requestStorySummary(storyID: string, profile?: SummaryProfileID)
 
 export function listAIProfiles(): Promise<SummaryProfile[]> {
   return requestList<SummaryProfile>('/api/v1/ai/profiles')
+}
+
+export function saveAIProfile(id: string, input: SummaryProfileInput): Promise<SummaryProfile> {
+  return request<SummaryProfile>(`/api/v1/ai/profiles/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteAIProfile(id: string): Promise<void> {
+  return request<void>(`/api/v1/ai/profiles/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
 }
 
 export function getAISettings(): Promise<AIProviderSettings> {

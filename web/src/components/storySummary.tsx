@@ -1,6 +1,9 @@
+import { useQuery } from '@tanstack/react-query'
 import { FileText, Loader2 } from 'lucide-react'
 
+import * as api from '../api'
 import type { StoryAISummary, SummaryProfileID } from '../api'
+import { queryKeys } from '../query'
 import { Button } from './ui/button'
 
 export const summaryProfileOptions: Array<{ id: SummaryProfileID; label: string }> = [
@@ -15,6 +18,17 @@ export const summaryProfileLabels: Record<string, string> = {
   'tech-news': '科技快讯',
   'tech-blog': '深度技术文',
   release: '版本变更',
+}
+
+export function useSummaryProfileOptions(): Array<{ id: SummaryProfileID; label: string }> {
+  const profilesQuery = useQuery({
+    queryKey: queryKeys.aiProfiles,
+    queryFn: () => api.listAIProfiles(),
+  })
+  if (!profilesQuery.data || profilesQuery.data.length === 0) {
+    return summaryProfileOptions
+  }
+  return profilesQuery.data.map((profile) => ({ id: profile.id, label: profile.name }))
 }
 
 export const statusLabels: Record<string, string> = {
@@ -93,7 +107,11 @@ export function StorySummaryCard({
       </section>
     )
   }
+  const profileOptions = useSummaryProfileOptions()
   const activeProfile = (summary.profile || 'general') as SummaryProfileID
+  const activeProfileLabel = profileOptions.find((option) => option.id === activeProfile)?.label
+    ?? summaryProfileLabels[activeProfile]
+    ?? activeProfile
   const hasBlocks = Boolean(summary.blocks && summary.blocks.length > 0)
   return (
     <section className="ai-summary-card story-summary-card pb-6" aria-labelledby="story-summary-title">
@@ -114,13 +132,13 @@ export function StorySummaryCard({
               disabled={regenerating || isActiveStorySummary(summary)}
               onChange={(event) => onRegenerateProfile(event.target.value as SummaryProfileID)}
             >
-              {summaryProfileOptions.map((option) => (
+              {profileOptions.map((option) => (
                 <option key={option.id} value={option.id}>{option.label}</option>
               ))}
             </select>
           ) : (
             <span className="rounded-md border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-              {summaryProfileLabels[activeProfile] ?? activeProfile}
+              {activeProfileLabel}
             </span>
           )}
           <span className={`ai-status ai-status-${summary.status}`}>{statusLabels[summary.status] ?? summary.status}</span>

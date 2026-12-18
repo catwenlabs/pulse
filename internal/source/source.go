@@ -141,12 +141,20 @@ func NormalizeSummaryProfile(raw string) (string, error) {
 	if value == "" {
 		return DefaultSummaryProfile, nil
 	}
-	switch value {
-	case "general", "tech-news", "tech-blog", "release":
-		return value, nil
-	default:
-		return "", fmt.Errorf("%q is not a supported summary profile", raw)
+	if len(value) > 48 {
+		return "", fmt.Errorf("%q exceeds maximum summary profile id length (48)", raw)
 	}
+	for i, r := range value {
+		isAlphaNum := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')
+		isSep := r == '-' || r == '_'
+		if i == 0 && !isAlphaNum {
+			return "", fmt.Errorf("%q must start with a lowercase letter or digit", raw)
+		}
+		if !isAlphaNum && !isSep {
+			return "", fmt.Errorf("%q is not a valid summary profile id", raw)
+		}
+	}
+	return value, nil
 }
 
 func (kind Kind) Valid() bool {

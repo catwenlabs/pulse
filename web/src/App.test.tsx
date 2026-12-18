@@ -1414,10 +1414,11 @@ describe('App', () => {
     expect(document.querySelector('main')).toHaveAttribute('inert')
     const closeButton = screen.getByRole('button', { name: '关闭导航' })
     expect(closeButton).toHaveFocus()
+    const lastDrawerButton = within(drawer!).getAllByRole('button', { name: '添加信息源' }).at(-1)!
     screen.getByRole('link', { name: 'Pulse 首页' }).focus()
     fireEvent.keyDown(screen.getByRole('link', { name: 'Pulse 首页' }), { key: 'Tab', shiftKey: true })
-    expect(screen.getByRole('button', { name: '更多导航' })).toHaveFocus()
-    fireEvent.keyDown(screen.getByRole('button', { name: '更多导航' }), { key: 'Tab' })
+    expect(lastDrawerButton).toHaveFocus()
+    fireEvent.keyDown(lastDrawerButton, { key: 'Tab' })
     expect(screen.getByRole('link', { name: 'Pulse 首页' })).toHaveFocus()
 
     fireEvent.keyDown(document, { key: 'Escape' })
@@ -1444,9 +1445,8 @@ describe('App', () => {
     renderApp()
     await screen.findByText('Reader article')
 
-    fireEvent.click(screen.getByRole('button', { name: '打开导航' }))
-    fireEvent.pointerDown(screen.getByRole('button', { name: '更多导航' }), { button: 0 })
-    fireEvent.click(await screen.findByRole('menuitem', { name: '收藏' }))
+    const bottomNav = screen.getByRole('navigation', { name: '底部导航' })
+    fireEvent.click(within(bottomNav).getByRole('button', { name: '收藏' }))
     expect(await screen.findByRole('heading', { name: '收藏' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '打开导航' }))
@@ -1486,42 +1486,27 @@ describe('App', () => {
     expect(within(readerHeader!).getByRole('button', { name: '打开搜索' })).toBeInTheDocument()
   })
 
-  it('shows an installable bookmarklet from the navigation', async () => {
+  it('shows an installable bookmarklet page from the navigation', async () => {
     renderApp()
     await screen.findByText('Reader article')
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
     const installButton = await screen.findByRole('button', { name: '安装保存书签' })
-    installButton.focus()
     fireEvent.click(installButton)
 
-    const dialog = screen.getByRole('dialog', { name: '安装“保存到 Pulse”' })
+    expect(await screen.findByRole('heading', { name: '安装“保存到 Pulse”' })).toBeInTheDocument()
     const code = screen.getByLabelText('Bookmarklet 代码')
-    expect(dialog).toBeInTheDocument()
     expect((code as HTMLTextAreaElement).value).toContain('javascript:')
     expect((code as HTMLTextAreaElement).value).toContain(`${window.location.origin}/#save?`)
     expect((code as HTMLTextAreaElement).value).toContain("'_blank'")
     expect((code as HTMLTextAreaElement).value).toContain('noopener')
-    expect(within(dialog).getByRole('heading', { name: 'Mac Chrome' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('heading', { name: 'iPhone Chrome' })).toBeInTheDocument()
-    expect(within(dialog).getByText(/长按刚创建的书签/)).toBeInTheDocument()
-    expect(within(dialog).getByText(/打开要收藏的网页，再从书签中点“保存到 Pulse”/)).toBeInTheDocument()
-
-    const closeButton = within(dialog).getByRole('button', { name: '关闭' })
-    const doneButton = within(dialog).getByRole('button', { name: '完成' })
-    doneButton.focus()
-    fireEvent.keyDown(dialog, { key: 'Tab' })
-    expect(closeButton).toHaveFocus()
-    closeButton.focus()
-    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })
-    expect(doneButton).toHaveFocus()
-
-    fireEvent.keyDown(dialog, { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: '安装“保存到 Pulse”' })).not.toBeInTheDocument()
-    expect(installButton).toHaveFocus()
+    expect(screen.getByRole('heading', { name: 'Mac Chrome' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'iPhone Chrome' })).toBeInTheDocument()
+    expect(screen.getByText(/长按刚创建的书签/)).toBeInTheDocument()
+    expect(screen.getByText(/打开要收藏的网页，再从书签中点“保存到 Pulse”/)).toBeInTheDocument()
   })
 
-  it('returns focus to the navigation menu after closing the bookmarklet dialog on mobile', async () => {
+  it('opens the bookmarklet settings page on mobile', async () => {
     vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
       matches: query === '(max-width: 767px)',
       media: query,
@@ -1533,19 +1518,14 @@ describe('App', () => {
     renderApp()
     await screen.findByText('Reader article')
 
-    const menuButton = screen.getByRole('button', { name: '打开导航' })
-    fireEvent.click(menuButton)
-    fireEvent.pointerDown(screen.getByRole('button', { name: '更多导航' }), { button: 0 })
-    fireEvent.click(screen.getByRole('menuitem', { name: '设置' }))
+    const bottomNav = screen.getByRole('navigation', { name: '底部导航' })
+    fireEvent.click(within(bottomNav).getByRole('button', { name: '设置' }))
     fireEvent.click(await screen.findByRole('button', { name: '安装保存书签' }))
-    const dialog = screen.getByRole('dialog', { name: '安装“保存到 Pulse”' })
-    fireEvent.keyDown(dialog, { key: 'Escape' })
 
-    expect(dialog).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '打开导航' })).toHaveFocus()
+    expect(await screen.findByRole('heading', { name: '安装“保存到 Pulse”' })).toBeInTheDocument()
   })
 
-  it('navigates from the compact mobile menu and dismisses only the menu on Escape', async () => {
+  it('navigates directly via the mobile bottom tab bar and flat drawer quick actions', async () => {
     vi.stubGlobal('matchMedia', vi.fn().mockImplementation((query: string) => ({
       matches: query === '(max-width: 767px)',
       media: query,
@@ -1556,25 +1536,18 @@ describe('App', () => {
 
     renderApp()
     await screen.findByText('Reader article')
+
+    const bottomNav = screen.getByRole('navigation', { name: '底部导航' })
+    fireEvent.click(within(bottomNav).getByRole('button', { name: '收藏' }))
+    expect(await screen.findByRole('heading', { name: '收藏' })).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: '底部导航' })).getByRole('button', { name: '收藏' })).toHaveAttribute('aria-current', 'page')
+
     const menuButton = screen.getByRole('button', { name: '打开导航' })
     fireEvent.click(menuButton)
-    const more = screen.getByRole('button', { name: '更多导航' })
-
-    fireEvent.pointerDown(more, { button: 0 })
-    expect(screen.getByRole('menuitem', { name: '收藏' })).toBeInTheDocument()
     expect(await screen.findByRole('status')).toHaveTextContent('本地服务已连接')
-    fireEvent.keyDown(document, { key: 'Escape' })
-    expect(screen.queryByRole('menuitem', { name: '收藏' })).not.toBeInTheDocument()
-    expect(document.getElementById('mobile-navigation')).not.toBeNull()
-
-    fireEvent.keyDown(more, { key: 'ArrowDown' })
-    fireEvent.click(await screen.findByRole('menuitem', { name: '收藏' }))
+    fireEvent.click(screen.getByRole('button', { name: '稍后阅读' }))
     expect(document.getElementById('mobile-navigation')).toBeNull()
-    await waitFor(() => expect(screen.getByRole('button', { name: '打开导航' })).toHaveFocus())
-    expect(await screen.findByRole('heading', { name: '收藏' })).toBeInTheDocument()
-    fireEvent.click(await screen.findByRole('button', { name: '打开导航' }))
-    fireEvent.pointerDown(await screen.findByRole('button', { name: '更多导航' }), { button: 0 })
-    expect(screen.getByRole('menuitem', { name: '收藏' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('heading', { name: '稍后阅读' })).toBeInTheDocument()
   })
 
   it('saves a bookmarklet URL into an existing Manual Source', async () => {

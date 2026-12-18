@@ -171,7 +171,7 @@ describe('DigestPage', () => {
     expect(fetchMock).not.toHaveBeenCalledWith('/api/v1/stories/story-1', undefined)
     expect(screen.getAllByText(/S2 · 标题二/).every((element) => element.closest('a') === null)).toBe(true)
     expect(screen.getByText('主题一')).toBeInTheDocument()
-    expect(screen.getByText(/先看标题一/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '建议优先阅读' })).toBeInTheDocument()
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
 
     fireEvent.click(screen.getByRole('button', { name: '将 1 个 Story 标记为已读', hidden: true }))

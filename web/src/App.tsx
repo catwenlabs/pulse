@@ -35,7 +35,8 @@ import { NotesHubPage } from './components/NotesHubPage'
 import { SelectionChatSurface } from './components/SelectionChatSurface'
 import { AIModelSettings } from './components/AIModelSettings'
 import { SelectionToolsSettings } from './components/SelectionToolsSettings'
-import { summaryProfileOptions } from './components/storySummary'
+import { SummaryProfilesSettings } from './components/SummaryProfilesSettings'
+import { useSummaryProfileOptions } from './components/storySummary'
 import { StoryListItem, type StoryListItemChange } from './components/StoryListItem'
 import { isActiveStorySummary, isStoredStorySummary, StorySummaryCard } from './components/storySummary'
 import { Button, buttonVariants } from './components/ui/button'
@@ -52,8 +53,8 @@ import { useLibraryRealtime, type LibraryRealtimeSignal, type RealtimeConnection
 import { toast } from 'sonner'
 import './styles.css'
 
-export type View = 'sources' | 'unread' | 'inbox' | 'starred' | 'later' | 'ai' | 'story' | 'settings' | 'ai-conversations' | 'tools' | 'documents' | 'notes' | 'document-reader'
-export type ToolKey = 'ai-model' | 'ai-conversations' | 'sources' | 'settings'
+export type View = 'sources' | 'unread' | 'inbox' | 'starred' | 'later' | 'ai' | 'story' | 'settings' | 'ai-model' | 'ai-profiles' | 'ai-conversations' | 'bookmarklet' | 'tools' | 'documents' | 'notes' | 'document-reader'
+export type ToolKey = 'ai-model' | 'ai-profiles' | 'ai-conversations' | 'sources' | 'settings' | 'bookmarklet'
 type SaveRequest = { url: string; title: string }
 type ReaderEntry = Entry & {
   display_title: string
@@ -366,7 +367,6 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
   const [health, setHealth] = useState<Record<string, SourceHealth>>({})
   const [serviceConnected, setServiceConnected] = useState<boolean | null>(null)
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false)
-  const [showBookmarklet, setShowBookmarklet] = useState(false)
   const [tool, setTool] = useState<ToolKey>('settings')
   const [selectedDigestID, setSelectedDigestID] = useState('')
   const [saveRequest, setSaveRequest] = useState<SaveRequest | null>(() => readSaveRequest())
@@ -375,7 +375,6 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
   const isMobile = useMediaQuery('(max-width: 767px)')
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null)
   const mobileDrawerCloseRef = useRef<HTMLButtonElement>(null)
-  const bookmarkletButtonRef = useRef<HTMLButtonElement>(null)
   const navigationDragItemRef = useRef<NavigationDragItem | null>(null)
 
   async function load() {
@@ -674,7 +673,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
     }
   }
 
-  function showStream(view: Exclude<View, 'sources' | 'ai' | 'story' | 'settings' | 'ai-conversations'>, sourceID = '') {
+  function showStream(view: Exclude<View, 'sources' | 'ai' | 'story' | 'settings' | 'ai-model' | 'ai-profiles' | 'ai-conversations' | 'bookmarklet'>, sourceID = '') {
     if (view === 'starred') void navigate({ to: '/starred' })
     else if (view === 'later') void navigate({ to: '/later' })
     else if (sourceID) void navigate({ to: '/sources/$sourceID', params: { sourceID } })
@@ -705,10 +704,41 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
   const activeView = view
   const isReaderView = activeView === 'unread' || activeView === 'inbox' || activeView === 'starred' || activeView === 'later'
   const isToolsView = activeView === 'tools'
-  const showSourceTree = activeView !== 'tools' && activeView !== 'ai' && (isMobile || activeView === 'inbox' || activeView === 'unread')
-  const showToolsMenu = activeView === 'tools' && !isMobile
+    || activeView === 'ai-model'
+    || activeView === 'ai-profiles'
+    || activeView === 'ai-conversations'
+    || activeView === 'sources'
+    || activeView === 'settings'
+    || activeView === 'bookmarklet'
+  const activeTool: ToolKey = activeView === 'ai-model'
+    ? 'ai-model'
+    : activeView === 'ai-profiles'
+      ? 'ai-profiles'
+      : activeView === 'ai-conversations'
+        ? 'ai-conversations'
+        : activeView === 'sources'
+          ? 'sources'
+          : activeView === 'settings'
+            ? 'settings'
+            : activeView === 'bookmarklet'
+              ? 'bookmarklet'
+              : tool
+  const showSourceTree = !isToolsView && activeView !== 'ai' && (isMobile || activeView === 'inbox' || activeView === 'unread')
+  const showToolsMenu = isToolsView && !isMobile
   const showDigestsHistory = activeView === 'ai'
   const showMiddlePanel = showSourceTree || showToolsMenu || showDigestsHistory
+  function navigateToTool(next: ToolKey) {
+    setTool(next)
+    const routes: Record<ToolKey, '/ai-model' | '/ai-profiles' | '/ai-conversations' | '/sources' | '/settings' | '/bookmarklet'> = {
+      'ai-model': '/ai-model',
+      'ai-profiles': '/ai-profiles',
+      'ai-conversations': '/ai-conversations',
+      sources: '/sources',
+      settings: '/settings',
+      bookmarklet: '/bookmarklet',
+    }
+    void navigate({ to: routes[next] })
+  }
   const activeSourceName = sources.find((source) => source.id === selectedSourceID)?.name
   const assignedSourceIDs = new Set(folders.flatMap((folder) => folder.source_ids))
   const rootSources = sources.filter((source) => !assignedSourceIDs.has(source.id))
@@ -730,14 +760,26 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
           ? '稍后阅读'
           : activeView === 'ai'
               ? 'AI 追更'
-              : activeView === 'story'
-                ? 'Story'
+              : activeView === 'documents'
+                ? '文档库'
+                : activeView === 'document-reader'
+                  ? '文档'
+                  : activeView === 'notes'
+                    ? '笔记'
+                    : activeView === 'story'
+                      ? 'Story'
                 : activeView === 'tools'
                   ? '设置'
                   : activeView === 'settings'
                     ? '划词工具'
-                    : activeView === 'ai-conversations'
-                      ? 'AI 对话'
+                    : activeView === 'ai-model'
+                      ? 'AI 模型配置'
+                      : activeView === 'ai-profiles'
+                        ? '摘要模板设置'
+                        : activeView === 'ai-conversations'
+                          ? 'AI 对话'
+                          : activeView === 'bookmarklet'
+                            ? '安装保存书签'
             : '全部文章'
     )
 
@@ -937,19 +979,22 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
             <p className="m-0 text-sm font-semibold text-foreground md:text-base" id="tools-menu-label">设置</p>
           </div>
           <div className="mb-3 border-b border-border/70 pb-3">
-            <Button unstyled className={navItemClass(tool === 'ai-model', 'w-full justify-start')} aria-current={tool === 'ai-model' ? 'page' : undefined} onClick={() => setTool('ai-model')}>
+            <Button unstyled className={navItemClass(activeTool === 'ai-model', 'w-full justify-start')} aria-current={activeTool === 'ai-model' ? 'page' : undefined} onClick={() => navigateToTool('ai-model')}>
               <NavIcon name="ai" />AI 模型配置
             </Button>
-            <Button unstyled className={navItemClass(tool === 'ai-conversations', 'w-full justify-start')} aria-current={tool === 'ai-conversations' ? 'page' : undefined} onClick={() => setTool('ai-conversations')}>
+            <Button unstyled className={navItemClass(activeTool === 'ai-profiles', 'w-full justify-start')} aria-current={activeTool === 'ai-profiles' ? 'page' : undefined} onClick={() => navigateToTool('ai-profiles')}>
+              <NavIcon name="note" />摘要模板设置
+            </Button>
+            <Button unstyled className={navItemClass(activeTool === 'ai-conversations', 'w-full justify-start')} aria-current={activeTool === 'ai-conversations' ? 'page' : undefined} onClick={() => navigateToTool('ai-conversations')}>
               <NavIcon name="chat" />AI 对话
             </Button>
-            <Button unstyled className={navItemClass(tool === 'sources', 'w-full justify-start')} aria-current={tool === 'sources' ? 'page' : undefined} onClick={() => setTool('sources')}>
+            <Button unstyled className={navItemClass(activeTool === 'sources', 'w-full justify-start')} aria-current={activeTool === 'sources' ? 'page' : undefined} onClick={() => navigateToTool('sources')}>
               <NavIcon name="source" />管理信息源
             </Button>
-            <Button unstyled className={navItemClass(tool === 'settings', 'w-full justify-start')} aria-current={tool === 'settings' ? 'page' : undefined} onClick={() => setTool('settings')}>
+            <Button unstyled className={navItemClass(activeTool === 'settings', 'w-full justify-start')} aria-current={activeTool === 'settings' ? 'page' : undefined} onClick={() => navigateToTool('settings')}>
               <NavIcon name="settings" />划词工具设置
             </Button>
-            <Button unstyled ref={bookmarkletButtonRef} className={navItemClass(false, 'w-full justify-start')} onClick={() => setShowBookmarklet(true)}>
+            <Button unstyled className={navItemClass(activeTool === 'bookmarklet', 'w-full justify-start')} aria-current={activeTool === 'bookmarklet' ? 'page' : undefined} onClick={() => navigateToTool('bookmarklet')}>
               <NavIcon name="bookmark" />安装保存书签
             </Button>
           </div>
@@ -964,48 +1009,35 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
 
         {isMobile ? (
           <div className={cn(
-            'order-3 border-t border-[#d8d4ca] px-2 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-xs text-muted-foreground',
+            'order-3 grid gap-2 border-t border-[#d8d4ca] px-2.5 pt-2.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] text-xs text-muted-foreground',
             !showSourceTree && 'max-md:mt-auto',
           )}>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button unstyled className={navItemClass(activeView !== 'inbox' && activeView !== 'unread', 'min-h-11 w-full justify-between gap-3 border border-border/80 bg-card px-2.5 shadow-sm hover:border-primary/25')} aria-label="更多导航">
-                  <span className="flex items-center gap-2.5">
-                    <span className="grid size-7 place-items-center rounded-md bg-primary/10 text-primary">
-                      <MoreHorizontal className="size-4" aria-hidden="true" />
-                    </span>
-                    <span>更多</span>
-                  </span>
-                  <ChevronDown className="size-3.5 text-muted-foreground/70" aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="start" className="w-[min(17rem,calc(86vw-2rem))]">
-                <DropdownMenuItem className={cn('min-h-11 gap-3', activeView === 'starred' && 'bg-accent font-semibold text-primary')} aria-current={activeView === 'starred' ? 'page' : undefined} onSelect={() => showStream('starred')}><NavIcon name="star" />收藏</DropdownMenuItem>
-                <DropdownMenuItem className={cn('min-h-11 gap-3', activeView === 'later' && 'bg-accent font-semibold text-primary')} aria-current={activeView === 'later' ? 'page' : undefined} onSelect={() => showStream('later')}><NavIcon name="clock" />稍后阅读</DropdownMenuItem>
-                <DropdownMenuItem className={cn('min-h-11 gap-3', activeView === 'documents' && 'bg-accent font-semibold text-primary')} aria-current={activeView === 'documents' ? 'page' : undefined} onSelect={() => { void navigate({ to: '/documents' }) }}><NavIcon name="book" />文档库</DropdownMenuItem>
-                <DropdownMenuItem className={cn('min-h-11 gap-3', activeView === 'notes' && 'bg-accent font-semibold text-primary')} aria-current={activeView === 'notes' ? 'page' : undefined} onSelect={() => { void navigate({ to: '/notes' }) }}><NavIcon name="quote" />阅读笔记</DropdownMenuItem>
-                <DropdownMenuItem className={cn('min-h-11 gap-3', activeView === 'ai' && 'bg-accent font-semibold text-primary')} aria-current={activeView === 'ai' ? 'page' : undefined} onSelect={() => {
-                  void navigate({ to: '/digests' })
-                  closeMobileNavigation()
-                }}><NavIcon name="ai" />AI 追更</DropdownMenuItem>
-                <DropdownMenuItem className={cn('min-h-11 gap-3', activeView === 'tools' && 'bg-accent font-semibold text-primary')} aria-current={activeView === 'tools' ? 'page' : undefined} onSelect={() => {
-                  void navigate({ to: '/tools' })
-                  closeMobileNavigation()
-                }}><NavIcon name="settings" />设置</DropdownMenuItem>
-                <div className="mt-1 flex min-h-11 items-center gap-3 border-t px-3 pt-1 text-xs text-muted-foreground" role="status">
-                  <span
-                    className={cn(
-                      'size-2 shrink-0 rounded-full',
-                      serviceConnected === null && 'animate-pulse bg-muted-foreground/40',
-                      serviceConnected === true && 'bg-success shadow-[0_0_0_3px_rgba(93,148,108,.13)]',
-                      serviceConnected === false && 'bg-destructive shadow-[0_0_0_3px_hsl(var(--destructive)/.12)]',
-                    )}
-                    aria-hidden="true"
-                  />
-                  {serviceConnected === null ? '正在检查本地服务…' : serviceConnected ? '本地服务已连接' : '本地服务不可用'}
-                </div>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="快捷入口">
+              <Button unstyled className={navItemClass(activeView === 'later', 'min-h-11 justify-start gap-2 rounded-lg border border-border/70 bg-card px-2.5')} aria-current={activeView === 'later' ? 'page' : undefined} onClick={() => showStream('later')}>
+                <NavIcon name="clock" /><span>稍后阅读</span>
+              </Button>
+              <Button unstyled className={navItemClass(activeView === 'notes', 'min-h-11 justify-start gap-2 rounded-lg border border-border/70 bg-card px-2.5')} aria-current={activeView === 'notes' ? 'page' : undefined} onClick={() => { void navigate({ to: '/notes' }); closeMobileNavigation() }}>
+                <NavIcon name="quote" /><span>阅读笔记</span>
+              </Button>
+              <Button unstyled className={navItemClass(activeView === 'inbox', 'min-h-11 justify-start gap-2 rounded-lg border border-border/70 bg-card px-2.5')} aria-current={activeView === 'inbox' ? 'page' : undefined} onClick={() => showStream('inbox')}>
+                <NavIcon name="inbox" /><span>全部文章</span>
+              </Button>
+              <Button unstyled className={navItemClass(false, 'min-h-11 justify-start gap-2 rounded-lg border border-border/70 bg-card px-2.5')} aria-label="添加信息源" onClick={() => { closeMobileNavigation(false); setShowCreate(true) }}>
+                <Plus className="size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" /><span>添加源</span>
+              </Button>
+            </div>
+            <div className="flex min-h-9 items-center gap-2.5 px-1 text-xs text-muted-foreground" role="status">
+              <span
+                className={cn(
+                  'size-2 shrink-0 rounded-full',
+                  serviceConnected === null && 'animate-pulse bg-muted-foreground/40',
+                  serviceConnected === true && 'bg-success shadow-[0_0_0_3px_rgba(93,148,108,.13)]',
+                  serviceConnected === false && 'bg-destructive shadow-[0_0_0_3px_hsl(var(--destructive)/.12)]',
+                )}
+                aria-hidden="true"
+              />
+              {serviceConnected === null ? '正在检查本地服务…' : serviceConnected ? '本地服务已连接' : '本地服务不可用'}
+            </div>
           </div>
         ) : (
           <>
@@ -1033,7 +1065,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
                 <Link className={iconNavItemClass(activeView === 'notes')} to="/notes" aria-label="阅读笔记" onClick={() => closeMobileNavigation()}><NavIcon name="quote" /></Link>
               </IconNavTooltip>
               <IconNavTooltip label="设置">
-                <Button unstyled className={iconNavItemClass(activeView === 'tools')} aria-label="设置" onClick={() => void navigate({ to: '/tools' })}>
+                <Button unstyled className={iconNavItemClass(isToolsView)} aria-label="设置" onClick={() => void navigate({ to: '/settings' })}>
                   <NavIcon name="settings" />
                 </Button>
               </IconNavTooltip>
@@ -1061,20 +1093,21 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
 
       <main
         className={cn(
-          'col-start-2 h-dvh min-w-0 overflow-y-auto overscroll-contain bg-background p-0 [scrollbar-gutter:stable]',
-          activeView !== 'sources' && activeView !== 'ai' && activeView !== 'story' && activeView !== 'settings' && activeView !== 'ai-conversations' && activeView !== 'tools' && 'overflow-hidden',
-          !isReaderView && activeView !== 'sources' && activeView !== 'ai' && activeView !== 'story' && activeView !== 'settings' && activeView !== 'ai-conversations' && activeView !== 'tools' && 'max-md:grid max-md:grid-rows-[auto_minmax(0,1fr)]',
+          'col-start-2 h-dvh min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain bg-background p-0 [scrollbar-gutter:stable]',
+          activeView !== 'sources' && activeView !== 'ai' && activeView !== 'story' && activeView !== 'settings' && activeView !== 'ai-model' && activeView !== 'ai-profiles' && activeView !== 'ai-conversations' && activeView !== 'bookmarklet' && activeView !== 'tools' && 'overflow-hidden',
+          !isReaderView && activeView !== 'sources' && activeView !== 'ai' && activeView !== 'story' && activeView !== 'settings' && activeView !== 'ai-model' && activeView !== 'ai-profiles' && activeView !== 'ai-conversations' && activeView !== 'bookmarklet' && activeView !== 'tools' && 'max-md:grid max-md:grid-rows-[auto_minmax(0,1fr)]',
           isReaderView && 'max-md:block',
           (activeView === 'ai' || activeView === 'story') && 'max-md:block',
           activeView === 'sources' && 'px-[clamp(24px,4vw,56px)] py-9 max-md:px-0 max-md:py-0',
-          (activeView === 'settings' || activeView === 'ai-conversations' || activeView === 'tools') && 'px-[clamp(24px,4vw,56px)] py-9 max-md:px-4 max-md:py-6',
+          (activeView === 'settings' || activeView === 'ai-model' || activeView === 'ai-profiles' || activeView === 'ai-conversations' || activeView === 'bookmarklet' || activeView === 'tools') && 'px-[clamp(24px,4vw,56px)] py-9 max-md:px-0 max-md:py-0',
+          'max-md:pb-[calc(3.5rem+env(safe-area-inset-bottom))]',
         )}
         inert={isMobile && mobileNavigationOpen ? true : undefined}
       >
         {isMobile && !isReaderView && (
-          <header className="max-md:sticky max-md:top-0 max-md:z-[7] max-md:grid max-md:min-h-[calc(52px+env(safe-area-inset-top))] max-md:grid-cols-[40px_minmax(0,1fr)] max-md:items-center max-md:gap-2 max-md:border-b max-md:bg-card/95 max-md:px-3.5 max-md:pt-[env(safe-area-inset-top)] max-md:backdrop-blur-xl">
+          <header className="max-md:sticky max-md:top-0 max-md:z-[7] max-md:grid max-md:min-h-[calc(52px+env(safe-area-inset-top))] max-md:grid-cols-[40px_minmax(0,1fr)] max-md:items-center max-md:gap-1.5 max-md:border-b max-md:bg-card/95 max-md:px-3.5 max-md:py-2 max-md:pt-[env(safe-area-inset-top)] max-md:shadow-[0_1px_3px_rgba(42,48,58,.04)] max-md:backdrop-blur-xl">
             <Button unstyled
-              className="grid size-10 cursor-pointer content-center gap-1 rounded-lg border-0 bg-transparent px-[9px] text-foreground hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+              className="grid size-10 cursor-pointer content-center place-items-center rounded-lg border-0 bg-transparent px-[9px] text-foreground hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
               ref={mobileMenuButtonRef}
               aria-label="打开导航"
               aria-controls="mobile-navigation"
@@ -1083,16 +1116,17 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
             >
               <Menu className="size-5" aria-hidden="true" />
             </Button>
-            <h1>{mobileTitle}</h1>
+            <h1 className="m-0 truncate text-[15px] font-[650] leading-[1.1] text-foreground">{mobileTitle}</h1>
           </header>
         )}
-        {isMobile && activeView === 'tools' && (
-          <nav className="mx-auto mb-6 flex w-full max-w-[1280px] items-center gap-2 overflow-x-auto px-1 md:hidden" aria-label="工具导航">
-            <Button unstyled className={cn('min-h-10 shrink-0 rounded-full px-4 text-sm font-medium', tool === 'ai-model' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={tool === 'ai-model' ? 'page' : undefined} onClick={() => setTool('ai-model')}>AI 模型配置</Button>
-            <Button unstyled className={cn('min-h-10 shrink-0 rounded-full px-4 text-sm font-medium', tool === 'ai-conversations' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={tool === 'ai-conversations' ? 'page' : undefined} onClick={() => setTool('ai-conversations')}>AI 对话</Button>
-            <Button unstyled className={cn('min-h-10 shrink-0 rounded-full px-4 text-sm font-medium', tool === 'sources' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={tool === 'sources' ? 'page' : undefined} onClick={() => setTool('sources')}>管理信息源</Button>
-            <Button unstyled className={cn('min-h-10 shrink-0 rounded-full px-4 text-sm font-medium', tool === 'settings' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={tool === 'settings' ? 'page' : undefined} onClick={() => setTool('settings')}>划词工具设置</Button>
-            <Button unstyled className="min-h-10 shrink-0 rounded-full bg-muted px-4 text-sm font-medium text-muted-foreground hover:bg-accent" onClick={() => setShowBookmarklet(true)}>安装保存书签</Button>
+        {isMobile && isToolsView && (
+          <nav className="mx-auto mb-5 flex w-full max-w-[1280px] flex-wrap items-center gap-2 max-md:mb-4 max-md:px-4 max-md:pt-4 md:hidden" aria-label="工具导航">
+            <Button unstyled className={cn('min-h-9 rounded-full px-3.5 text-xs font-medium', activeTool === 'ai-model' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={activeTool === 'ai-model' ? 'page' : undefined} onClick={() => navigateToTool('ai-model')}>AI 模型配置</Button>
+            <Button unstyled className={cn('min-h-9 rounded-full px-3.5 text-xs font-medium', activeTool === 'ai-profiles' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={activeTool === 'ai-profiles' ? 'page' : undefined} onClick={() => navigateToTool('ai-profiles')}>摘要模板设置</Button>
+            <Button unstyled className={cn('min-h-9 rounded-full px-3.5 text-xs font-medium', activeTool === 'ai-conversations' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={activeTool === 'ai-conversations' ? 'page' : undefined} onClick={() => navigateToTool('ai-conversations')}>AI 对话</Button>
+            <Button unstyled className={cn('min-h-9 rounded-full px-3.5 text-xs font-medium', activeTool === 'sources' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={activeTool === 'sources' ? 'page' : undefined} onClick={() => navigateToTool('sources')}>管理信息源</Button>
+            <Button unstyled className={cn('min-h-9 rounded-full px-3.5 text-xs font-medium', activeTool === 'settings' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={activeTool === 'settings' ? 'page' : undefined} onClick={() => navigateToTool('settings')}>划词工具设置</Button>
+            <Button unstyled className={cn('min-h-9 rounded-full px-3.5 text-xs font-medium', activeTool === 'bookmarklet' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={activeTool === 'bookmarklet' ? 'page' : undefined} onClick={() => navigateToTool('bookmarklet')}>安装保存书签</Button>
           </nav>
         )}
         {activeView === 'sources' || (activeView === 'tools' && tool === 'sources') ? (
@@ -1201,9 +1235,11 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
         </section>
           </>
         ) : activeView === 'tools' ? (
-          <div className="mx-auto w-full max-w-[1280px]">
+          <div className="mx-auto w-full min-w-0 max-w-[1280px] max-md:px-4 max-md:pb-6">
             {tool === 'ai-model' ? (
               <AIModelSettings />
+            ) : tool === 'ai-profiles' ? (
+              <SummaryProfilesSettings />
             ) : tool === 'ai-conversations' ? (
               <ConversationHistoryPage />
             ) : (
@@ -1220,12 +1256,24 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
           <DigestPage digestID={selectedDigestID} onSelectDigest={setSelectedDigestID} />
         ) : activeView === 'story' ? (
           <StoryDetailPage storyID={storyID} />
+        ) : activeView === 'ai-model' ? (
+          <div className="mx-auto w-full min-w-0 max-w-[1280px] max-md:px-4 max-md:pb-6">
+            <AIModelSettings />
+          </div>
+        ) : activeView === 'ai-profiles' ? (
+          <div className="mx-auto w-full min-w-0 max-w-[1280px] max-md:px-4 max-md:pb-6">
+            <SummaryProfilesSettings />
+          </div>
+        ) : activeView === 'bookmarklet' ? (
+          <div className="mx-auto w-full min-w-0 max-w-[1280px] max-md:px-4 max-md:pb-6">
+            <BookmarkletSettingsPage />
+          </div>
         ) : activeView === 'settings' ? (
-          <div className="mx-auto w-full max-w-[1280px]">
+          <div className="mx-auto w-full min-w-0 max-w-[1280px] max-md:px-4 max-md:pb-6">
             <SelectionToolsSettings />
           </div>
         ) : activeView === 'ai-conversations' ? (
-          <div className="mx-auto w-full max-w-[1280px]">
+          <div className="mx-auto w-full min-w-0 max-w-[1280px] max-md:px-4 max-md:pb-6">
             <ConversationHistoryPage />
           </div>
         ) : (
@@ -1245,6 +1293,83 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
           />
         )}
       </main>
+
+      {isMobile && (
+        <nav
+          aria-label="底部导航"
+          className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+        >
+          <Button
+            unstyled
+            className={cn(
+              'flex min-h-[56px] cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
+              (activeView === 'unread' || activeView === 'inbox') ? 'text-primary' : 'text-muted-foreground',
+            )}
+            aria-current={(activeView === 'unread' || activeView === 'inbox') ? 'page' : undefined}
+            onClick={() => showStream('unread')}
+          >
+            <NavIcon name="unread" />
+            <span>未读</span>
+          </Button>
+          <Button
+            unstyled
+            className={cn(
+              'flex min-h-[56px] cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
+              activeView === 'ai' ? 'text-primary' : 'text-muted-foreground',
+            )}
+            aria-current={activeView === 'ai' ? 'page' : undefined}
+            onClick={() => {
+              void navigate({ to: '/digests' })
+              closeMobileNavigation()
+            }}
+          >
+            <NavIcon name="ai" />
+            <span>AI 追更</span>
+          </Button>
+          <Button
+            unstyled
+            className={cn(
+              'flex min-h-[56px] cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
+              activeView === 'starred' ? 'text-primary' : 'text-muted-foreground',
+            )}
+            aria-current={activeView === 'starred' ? 'page' : undefined}
+            onClick={() => showStream('starred')}
+          >
+            <NavIcon name="star" />
+            <span>收藏</span>
+          </Button>
+          <Button
+            unstyled
+            className={cn(
+              'flex min-h-[56px] cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
+              (activeView === 'documents' || activeView === 'document-reader') ? 'text-primary' : 'text-muted-foreground',
+            )}
+            aria-current={(activeView === 'documents' || activeView === 'document-reader') ? 'page' : undefined}
+            onClick={() => {
+              void navigate({ to: '/documents' })
+              closeMobileNavigation()
+            }}
+          >
+            <NavIcon name="book" />
+            <span>文档库</span>
+          </Button>
+          <Button
+            unstyled
+            className={cn(
+              'flex min-h-[56px] cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
+              isToolsView ? 'text-primary' : 'text-muted-foreground',
+            )}
+            aria-current={isToolsView ? 'page' : undefined}
+            onClick={() => {
+              void navigate({ to: '/settings' })
+              closeMobileNavigation()
+            }}
+          >
+            <NavIcon name="settings" />
+            <span>设置</span>
+          </Button>
+        </nav>
+      )}
 
       {showCreate && (
         <CreateSourceDialog
@@ -1275,12 +1400,6 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
           folders={folders}
           onClose={() => setSourceToOrganize(null)}
           onSave={(selectedFolderIDs, newFolderName) => handleOrganize(sourceToOrganize, selectedFolderIDs, newFolderName)}
-        />
-      )}
-      {showBookmarklet && (
-        <BookmarkletDialog
-          onClose={() => setShowBookmarklet(false)}
-          returnFocusElement={isMobile ? mobileMenuButtonRef.current : bookmarkletButtonRef.current}
         />
       )}
     </div>
@@ -1463,43 +1582,62 @@ function SavePage({
   )
 }
 
-function BookmarkletDialog({
-  onClose,
-  returnFocusElement,
-}: {
-  onClose: () => void
-  returnFocusElement: HTMLElement | null
-}) {
-  const saveTarget = `${window.location.origin}${window.location.pathname}#save?`
+function BookmarkletSettingsPage() {
+  const [copied, setCopied] = useState(false)
+  const saveTarget = `${window.location.origin}/#save?`
   const bookmarklet = `javascript:(()=>{const p=new URLSearchParams({url:location.href,title:document.title});window.open(${JSON.stringify(saveTarget)}+p.toString(),'_blank','popup,width=520,height=680,noopener');void 0})()`
 
-  useEffect(() => {
-    return () => returnFocusElement?.focus()
-  }, [returnFocusElement])
+  async function copyCode() {
+    try {
+      await navigator.clipboard?.writeText(bookmarklet)
+      setCopied(true)
+      toast.success('已复制 Bookmarklet 代码', { duration: 2500 })
+    } catch {
+      toast.error('无法自动复制，请手动全选文本框复制', { duration: 4000 })
+    }
+  }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-[min(560px,100%)]">
-        <DialogClose className="absolute right-4 top-4 grid size-8 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="关闭"><X className="size-4" aria-hidden="true" /></DialogClose>
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">BOOKMARKLET</p>
-        <DialogTitle>安装“保存到 Pulse”</DialogTitle>
-        <DialogDescription className="mb-[25px] mt-[9px] text-[13px] leading-normal text-muted-foreground">新建一个浏览器书签，把下面整段代码粘贴到书签的地址栏。</DialogDescription>
-        <label className="grid gap-[7px] text-xs font-semibold text-[#514f48]">
-          <span>Bookmarklet 代码</span>
-          <Textarea autoFocus readOnly value={bookmarklet} onFocus={(event) => event.currentTarget.select()} />
+    <section className="grid min-w-0 grid-cols-1 gap-5" aria-labelledby="bookmarklet-settings-heading">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">工具 · 保存书签</p>
+          <h1 id="bookmarklet-settings-heading" className="m-0 mt-1 font-serif text-3xl font-semibold tracking-tight text-foreground">
+            安装“保存到 Pulse”
+          </h1>
+          <p className="mb-0 mt-2 max-w-prose text-sm leading-6 text-muted-foreground">
+            新建一个浏览器书签，把下面整段代码粘贴到书签的地址栏，即可在任意网页一键收藏到 Pulse。
+          </p>
+        </div>
+        <Button type="button" onClick={() => void copyCode()}>
+          {copied ? '已复制代码' : '复制代码'}
+        </Button>
+      </header>
+
+      <div className="grid min-w-0 grid-cols-1 gap-6 rounded-xl border bg-card p-6 shadow-sm max-md:p-4">
+        <label className="grid min-w-0 gap-2 text-sm">
+          <span className="font-medium text-foreground">Bookmarklet 代码</span>
+          <Textarea
+            readOnly
+            rows={4}
+            className="w-full min-w-0 break-all font-mono text-xs"
+            value={bookmarklet}
+            onFocus={(event) => event.currentTarget.select()}
+          />
         </label>
-        <div className="mt-[18px] grid grid-cols-2 gap-3 max-md:grid-cols-1">
-          <section>
-            <h3>Mac Chrome</h3>
-            <ol className="m-0 grid gap-[7px] pl-5 text-xs leading-normal text-muted-foreground">
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <section className="rounded-lg border border-border/70 bg-background/60 p-4">
+            <h2 className="m-0 mb-2 text-sm font-semibold text-foreground">Mac Chrome</h2>
+            <ol className="m-0 grid gap-1.5 pl-5 text-xs leading-6 text-muted-foreground">
               <li>复制上面的完整代码。</li>
               <li>新建书签，名称填写“保存到 Pulse”。</li>
               <li>将代码粘贴到书签地址，然后在任意文章页点击它。</li>
             </ol>
           </section>
-          <section>
-            <h3>iPhone Chrome</h3>
-            <ol className="m-0 grid gap-[7px] pl-5 text-xs leading-normal text-muted-foreground">
+          <section className="rounded-lg border border-border/70 bg-background/60 p-4">
+            <h2 className="m-0 mb-2 text-sm font-semibold text-foreground">iPhone Chrome</h2>
+            <ol className="m-0 grid gap-1.5 pl-5 text-xs leading-6 text-muted-foreground">
               <li>先把任意网页添加到 Chrome 书签。</li>
               <li>长按刚创建的书签，选择“编辑”，名称改为“保存到 Pulse”。</li>
               <li>把 URL 替换为上面的完整代码并保存。</li>
@@ -1507,11 +1645,8 @@ function BookmarkletDialog({
             </ol>
           </section>
         </div>
-        <div className="mt-[7px] flex justify-end gap-[9px] max-md:flex-wrap">
-          <Button onClick={onClose}>完成</Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </section>
   )
 }
 
@@ -1543,6 +1678,7 @@ function EditSourceDialog({
   onClose: () => void
   onSave: (name: string, locator: string, summaryProfile: api.SummaryProfileID) => Promise<void>
 }) {
+  const profileOptions = useSummaryProfileOptions()
   const [name, setName] = useState(source.name)
   const [locator, setLocator] = useState(source.locator)
   const [summaryProfile, setSummaryProfile] = useState<api.SummaryProfileID>(source.summary_profile || 'general')
@@ -1601,7 +1737,7 @@ function EditSourceDialog({
               value={summaryProfile}
               onChange={(event) => setSummaryProfile(event.target.value as api.SummaryProfileID)}
             >
-              {summaryProfileOptions.map((option) => (
+              {profileOptions.map((option) => (
                 <option key={option.id} value={option.id}>{option.label}</option>
               ))}
             </select>
@@ -1798,7 +1934,7 @@ function Reader({
   realtimeConnectionState,
   scrollToTopToken = 0,
 }: {
-  view: Exclude<View, 'sources' | 'ai' | 'story' | 'settings' | 'ai-conversations'>
+  view: Exclude<View, 'sources' | 'ai' | 'story' | 'settings' | 'ai-model' | 'ai-profiles' | 'ai-conversations' | 'bookmarklet'>
   sourceID: string
   sourceName?: string
   sources: Source[]

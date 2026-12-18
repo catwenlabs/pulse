@@ -115,6 +115,12 @@ type aiSettingsBackend interface {
 	TestAISettings(context.Context, ai.ProviderSettingsInput) (ai.ProviderTestResult, error)
 }
 
+type aiProfilesBackend interface {
+	ListAIProfiles(context.Context) ([]ai.SummaryProfile, error)
+	SaveAIProfile(context.Context, string, ai.SummaryProfileInput) (ai.SummaryProfile, error)
+	DeleteAIProfile(context.Context, string) error
+}
+
 type sourceProfileBackend interface {
 	SetSourceSummaryProfile(context.Context, source.ID, string) (source.Source, error)
 }
@@ -183,7 +189,9 @@ func newHandler(backend Backend, web fs.FS, hub *events.LibraryChangeHub) http.H
 	mux.HandleFunc("PATCH /api/v1/stories", markStoriesRead(backend))
 	mux.HandleFunc("GET /api/v1/stories/{id}", getStory(backend))
 	mux.HandleFunc("POST /api/v1/stories/{id}/ai-summary", requestStorySummary(backend))
-	mux.HandleFunc("GET /api/v1/ai/profiles", listAIProfiles())
+	mux.HandleFunc("GET /api/v1/ai/profiles", listAIProfiles(backend))
+	mux.HandleFunc("PUT /api/v1/ai/profiles/{id}", saveAIProfile(backend))
+	mux.HandleFunc("DELETE /api/v1/ai/profiles/{id}", deleteAIProfile(backend))
 	mux.HandleFunc("GET /api/v1/ai/settings", getAISettings(backend))
 	mux.HandleFunc("PUT /api/v1/ai/settings", updateAISettings(backend))
 	mux.HandleFunc("POST /api/v1/ai/settings/test", testAISettings(backend))
@@ -274,9 +282,54 @@ func getStory(backend Backend) http.HandlerFunc {
 	}
 }
 
-func listAIProfiles() http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
+func listAIProfiles(backend Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		if service, ok := backend.(aiProfilesBackend); ok {
+			profiles, err := service.ListAIProfiles(request.Context())
+			if err != nil {
+				writeDomainError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, nonNilSlice(profiles))
+			return
+		}
 		writeJSON(w, http.StatusOK, ai.BuiltinProfiles())
+	}
+}
+
+func saveAIProfile(backend Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		service, ok := backend.(aiProfilesBackend)
+		if !ok {
+			writeProblem(w, http.StatusServiceUnavailable, "ai_unavailable", ai.ErrUnavailable.Error(), "")
+			return
+		}
+		var body ai.SummaryProfileInput
+		if err := decodeJSONBody(w, request, &body); err != nil {
+			writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error(), "")
+			return
+		}
+		saved, err := service.SaveAIProfile(request.Context(), request.PathValue("id"), body)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, saved)
+	}
+}
+
+func deleteAIProfile(backend Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		service, ok := backend.(aiProfilesBackend)
+		if !ok {
+			writeProblem(w, http.StatusServiceUnavailable, "ai_unavailable", ai.ErrUnavailable.Error(), "")
+			return
+		}
+		if err := service.DeleteAIProfile(request.Context(), request.PathValue("id")); err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

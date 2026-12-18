@@ -18,11 +18,13 @@ const (
 type ProcessorOptions struct {
 	Lease           time.Duration
 	MaxDigestTokens int
+	Profiles        ProfileManager
 }
 
 type Processor struct {
 	store           Store
 	provider        Provider
+	profiles        ProfileManager
 	lease           time.Duration
 	maxDigestTokens int
 	now             func() time.Time
@@ -31,13 +33,15 @@ type Processor struct {
 func NewProcessor(store Store, provider Provider, options ...ProcessorOptions) *Processor {
 	lease := defaultAILease
 	maxDigestTokens := 0
+	var profiles ProfileManager
 	if len(options) > 0 {
 		if options[0].Lease > 0 {
 			lease = options[0].Lease
 		}
 		maxDigestTokens = options[0].MaxDigestTokens
+		profiles = options[0].Profiles
 	}
-	return &Processor{store: store, provider: provider, lease: lease, maxDigestTokens: maxDigestTokens, now: time.Now}
+	return &Processor{store: store, provider: provider, profiles: profiles, lease: lease, maxDigestTokens: maxDigestTokens, now: time.Now}
 }
 
 func (processor *Processor) ProcessNext(ctx context.Context, owner string) error {
@@ -95,8 +99,20 @@ func (processor *Processor) processStorySummary(ctx context.Context, job Job) er
 	if err := json.Unmarshal(job.Payload, &snapshot); err != nil {
 		return fmt.Errorf("decode StorySummary job payload: %w", err)
 	}
-	result, err := generateWithRepair(ctx, processor.provider, storySummaryRequest(snapshot), func(content string) (GeneratedStorySummary, error) {
-		return parseStorySummary(content, snapshot)
+	var (
+		profile SummaryProfile
+		err     error
+	)
+	if processor.profiles != nil {
+		profile, err = processor.profiles.ResolveProfile(ctx, snapshot.Profile)
+	} else {
+		profile, err = ResolveProfile(snapshot.Profile)
+	}
+	if err != nil {
+		profile, _ = ResolveProfile(ProfileGeneral)
+	}
+	result, err := generateWithRepair(ctx, processor.provider, storySummaryRequestWithProfile(snapshot, profile), func(content string) (GeneratedStorySummary, error) {
+		return parseStorySummaryWithProfile(content, snapshot, profile)
 	})
 	if err != nil {
 		return fmt.Errorf("generate StorySummary: %w", err)

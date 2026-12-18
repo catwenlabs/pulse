@@ -11,6 +11,9 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AiConversationsRouteImport } from './routes/ai-conversations'
+import { Route as AiModelRouteImport } from './routes/ai-model'
+import { Route as AiProfilesRouteImport } from './routes/ai-profiles'
+import { Route as BookmarkletRouteImport } from './routes/bookmarklet'
 import { Route as DigestsRouteImport } from './routes/digests'
 import { Route as DocumentsRouteImport } from './routes/documents'
 import { Route as InboxRouteImport } from './routes/inbox'
@@ -34,6 +37,21 @@ const IndexRoute = IndexRouteImport.update({
 const AiConversationsRoute = AiConversationsRouteImport.update({
   id: '/ai-conversations',
   path: '/ai-conversations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AiModelRoute = AiModelRouteImport.update({
+  id: '/ai-model',
+  path: '/ai-model',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AiProfilesRoute = AiProfilesRouteImport.update({
+  id: '/ai-profiles',
+  path: '/ai-profiles',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BookmarkletRoute = BookmarkletRouteImport.update({
+  id: '/bookmarklet',
+  path: '/bookmarklet',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DigestsRoute = DigestsRouteImport.update({
@@ -110,6 +128,9 @@ const StoriesStoryIDRoute = StoriesStoryIDRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/ai-conversations': typeof AiConversationsRoute
+  '/ai-model': typeof AiModelRoute
+  '/ai-profiles': typeof AiProfilesRoute
+  '/bookmarklet': typeof BookmarkletRoute
   '/digests': typeof DigestsRoute
   '/documents': typeof DocumentsRouteWithChildren
   '/inbox': typeof InboxRoute
@@ -128,6 +149,9 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/ai-conversations': typeof AiConversationsRoute
+  '/ai-model': typeof AiModelRoute
+  '/ai-profiles': typeof AiProfilesRoute
+  '/bookmarklet': typeof BookmarkletRoute
   '/digests': typeof DigestsRoute
   '/inbox': typeof InboxRoute
   '/later': typeof LaterRoute
@@ -145,6 +169,9 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/ai-conversations': typeof AiConversationsRoute
+  '/ai-model': typeof AiModelRoute
+  '/ai-profiles': typeof AiProfilesRoute
+  '/bookmarklet': typeof BookmarkletRoute
   '/digests': typeof DigestsRoute
   '/documents': typeof DocumentsRouteWithChildren
   '/inbox': typeof InboxRoute
@@ -165,6 +192,9 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/ai-conversations'
+    | '/ai-model'
+    | '/ai-profiles'
+    | '/bookmarklet'
     | '/digests'
     | '/documents'
     | '/inbox'
@@ -183,6 +213,9 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/ai-conversations'
+    | '/ai-model'
+    | '/ai-profiles'
+    | '/bookmarklet'
     | '/digests'
     | '/inbox'
     | '/later'
@@ -199,6 +232,9 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/ai-conversations'
+    | '/ai-model'
+    | '/ai-profiles'
+    | '/bookmarklet'
     | '/digests'
     | '/documents'
     | '/inbox'
@@ -218,6 +254,9 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AiConversationsRoute: typeof AiConversationsRoute
+  AiModelRoute: typeof AiModelRoute
+  AiProfilesRoute: typeof AiProfilesRoute
+  BookmarkletRoute: typeof BookmarkletRoute
   DigestsRoute: typeof DigestsRoute
   DocumentsRoute: typeof DocumentsRouteWithChildren
   InboxRoute: typeof InboxRoute
@@ -244,6 +283,27 @@ declare module '@tanstack/react-router' {
       path: '/ai-conversations'
       fullPath: '/ai-conversations'
       preLoaderRoute: typeof AiConversationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ai-model': {
+      id: '/ai-model'
+      path: '/ai-model'
+      fullPath: '/ai-model'
+      preLoaderRoute: typeof AiModelRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ai-profiles': {
+      id: '/ai-profiles'
+      path: '/ai-profiles'
+      fullPath: '/ai-profiles'
+      preLoaderRoute: typeof AiProfilesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/bookmarklet': {
+      id: '/bookmarklet'
+      path: '/bookmarklet'
+      fullPath: '/bookmarklet'
+      preLoaderRoute: typeof BookmarkletRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/digests': {
@@ -377,6 +437,9 @@ const SourcesRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AiConversationsRoute: AiConversationsRoute,
+  AiModelRoute: AiModelRoute,
+  AiProfilesRoute: AiProfilesRoute,
+  BookmarkletRoute: BookmarkletRoute,
   DigestsRoute: DigestsRoute,
   DocumentsRoute: DocumentsRouteWithChildren,
   InboxRoute: InboxRoute,

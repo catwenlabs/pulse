@@ -3,6 +3,7 @@ package ai
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 const (
@@ -33,8 +34,11 @@ type SummaryProfile struct {
 	Sampling       string             `json:"sampling"`
 	MaxChars       int                `json:"max_chars"`
 	Blocks         []SummaryBlockSpec `json:"blocks"`
-	WritingRules   string             `json:"-"`
-	TriageGuidance string             `json:"-"`
+	WritingRules   string             `json:"writing_rules"`
+	TriageGuidance string             `json:"triage_guidance"`
+	IsBuiltin      bool               `json:"is_builtin"`
+	Customized     bool               `json:"customized,omitempty"`
+	UpdatedAt      *time.Time         `json:"updated_at,omitempty"`
 }
 
 var builtinProfiles = []SummaryProfile{
@@ -165,10 +169,22 @@ func BuiltinProfiles() []SummaryProfile {
 	out := make([]SummaryProfile, len(builtinProfiles))
 	for i, profile := range builtinProfiles {
 		copied := profile
+		copied.IsBuiltin = true
 		copied.Blocks = append([]SummaryBlockSpec(nil), profile.Blocks...)
 		out[i] = copied
 	}
 	return out
+}
+
+// IsBuiltinProfileID reports whether id is one of the built-in profiles.
+func IsBuiltinProfileID(id string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(id))
+	for _, profile := range builtinProfiles {
+		if profile.ID == normalized {
+			return true
+		}
+	}
+	return false
 }
 
 // ResolveProfile normalizes a profile ID (empty defaults to "general") and
@@ -181,6 +197,7 @@ func ResolveProfile(raw string) (SummaryProfile, error) {
 	for _, profile := range builtinProfiles {
 		if profile.ID == id {
 			copied := profile
+			copied.IsBuiltin = true
 			copied.Blocks = append([]SummaryBlockSpec(nil), profile.Blocks...)
 			return copied, nil
 		}

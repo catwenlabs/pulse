@@ -109,6 +109,7 @@ type backend struct {
 	reclusterer   storyReclusterer
 	summarization ai.Summarization
 	aiSettings    ai.SettingsManager
+	aiProfiles    ai.ProfileManager
 	chat          aichat.Chat
 	documents     documentRepository
 	publish       func(string)
@@ -233,6 +234,35 @@ func WithAISettings(base Backend, settings ai.SettingsManager) Backend {
 		service.aiSettings = settings
 	}
 	return base
+}
+
+// WithAIProfiles attaches the summary profile manager to a backend.
+func WithAIProfiles(base Backend, profiles ai.ProfileManager) Backend {
+	if service, ok := base.(*backend); ok {
+		service.aiProfiles = profiles
+	}
+	return base
+}
+
+func (service *backend) ListAIProfiles(ctx context.Context) ([]ai.SummaryProfile, error) {
+	if service.aiProfiles == nil {
+		return ai.BuiltinProfiles(), nil
+	}
+	return service.aiProfiles.ListProfiles(ctx)
+}
+
+func (service *backend) SaveAIProfile(ctx context.Context, id string, input ai.SummaryProfileInput) (ai.SummaryProfile, error) {
+	if service.aiProfiles == nil {
+		return ai.SummaryProfile{}, ai.ErrUnavailable
+	}
+	return service.aiProfiles.SaveProfile(ctx, id, input)
+}
+
+func (service *backend) DeleteAIProfile(ctx context.Context, id string) error {
+	if service.aiProfiles == nil {
+		return ai.ErrUnavailable
+	}
+	return service.aiProfiles.DeleteProfile(ctx, id)
 }
 
 func (service *backend) GetAISettings(ctx context.Context) (ai.ProviderSettings, error) {

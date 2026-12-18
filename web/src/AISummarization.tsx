@@ -441,25 +441,47 @@ function DigestResult({
 }
 
 function DigestPriorities({ priorities, storyByID, referenceContext }: { priorities: DigestPriority[]; storyByID: Map<string, DigestStory>; referenceContext: DigestReferenceContext }) {
+  const rows: Array<{ key: string; rankLabel: string; id: string; story?: DigestStory; fallbackTitle: string }> = []
+  let seq = 0
+  const seenStoryIDs = new Set<string>()
+  for (const priority of priorities) {
+    for (const id of priority.story_ids) {
+      if (seenStoryIDs.has(id)) continue
+      seenStoryIDs.add(id)
+      seq += 1
+      rows.push({
+        key: `priority:${priority.rank}:${id}`,
+        rankLabel: String(seq),
+        id,
+        story: storyByID.get(id),
+        fallbackTitle: priority.title,
+      })
+    }
+  }
   return (
-    <section className="ai-section" aria-labelledby="digest-priorities-title">
+    <section className="ai-source-section" aria-labelledby="digest-priorities-title">
       <div className="ai-subsection-heading">
         <div>
           <p className="ai-eyebrow">READ NEXT</p>
           <h3 id="digest-priorities-title">建议优先阅读</h3>
         </div>
-        <span>{priorities.length} 项</span>
+        <span>{rows.length} 条</span>
       </div>
-      <div className="ai-priority-list">
-        {priorities.map((priority) => (
-          <article className="ai-priority-item" key={`${priority.rank}-${priority.title}`}>
-            <div className="ai-priority-title">
-              <span>{priority.rank}</span>
-              <strong>{priority.title}</strong>
-            </div>
-            <p>{priority.reason}</p>
-            <StoryReferenceList ids={priority.story_ids} storyByID={storyByID} origin={`priority:${priority.rank}`} referenceContext={referenceContext} />
-          </article>
+      <div className="ai-source-list">
+        {rows.map((item) => (
+          item.story ? (
+            <StoryReference
+              key={item.key}
+              story={item.story}
+              labelOverride={item.rankLabel}
+              referenceKey={item.key}
+              referenceContext={referenceContext}
+            />
+          ) : (
+            <a href={`/stories/${item.id}`} key={item.key}>
+              {item.rankLabel} · {item.fallbackTitle || '查看 Story'}
+            </a>
+          )
         ))}
       </div>
     </section>
@@ -498,15 +520,26 @@ function StoryReferenceList({ ids, storyByID, origin, referenceContext }: { ids:
   })}</div>
 }
 
-function StoryReference({ story, referenceKey, referenceContext }: { story: DigestStory; referenceKey: string; referenceContext: DigestReferenceContext }) {
+function StoryReference({
+  story,
+  labelOverride,
+  referenceKey,
+  referenceContext,
+}: {
+  story: DigestStory
+  labelOverride?: string
+  referenceKey: string
+  referenceContext: DigestReferenceContext
+}) {
 	const { mergeCandidates, toggleExpanded, onChanged, onRemoved, onError } = referenceContext
 	// Identity-stable callbacks and a value-keyed row keep StoryListItem's memo
 	// effective: digest polls replace the data objects even when nothing
 	// changed, and hundreds of rows re-rendering per poll jank the page.
 	const handleExpandedChange = useCallback((open: boolean) => toggleExpanded(referenceKey, open), [referenceKey, toggleExpanded])
 	const handleRemoved = useCallback(() => onRemoved(story.story_id), [onRemoved, story.story_id])
+	const displayLabel = labelOverride ?? story.label
 	const row = useMemo<StoryListItemRow>(() => ({
-		label: story.label,
+		label: displayLabel,
 		title: story.title || '无标题',
 		// Only multi-source stories carry distinct source info; a single source's
 		// source_title is the article title itself, so showing it would duplicate
@@ -514,9 +547,9 @@ function StoryReference({ story, referenceKey, referenceContext }: { story: Dige
 		sourceLabel: story.source_count > 1 ? `${story.source_count} 个来源` : '',
 		timestamp: story.sort_time ?? '',
 		read: false,
-	}), [story.label, story.title, story.source_count, story.sort_time])
+	}), [displayLabel, story.title, story.source_count, story.sort_time])
 	if (!story.story_id || !story.available) {
-		return <span className="ai-reference ai-reference-unavailable">{story.label} · {story.title || '来源 Story 已不可用'}</span>
+		return <span className="ai-reference ai-reference-unavailable">{displayLabel} · {story.title || '来源 Story 已不可用'}</span>
 	}
   return (
     <StoryListItem

@@ -37,7 +37,7 @@ export function ConversationHistoryPage() {
   }
 
   return (
-    <section className="grid gap-5" aria-labelledby="conversation-history-heading">
+    <section className="grid min-w-0 grid-cols-1 gap-5" aria-labelledby="conversation-history-heading">
       <header>
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">AI · 对话历史</p>
         <h1 id="conversation-history-heading" className="m-0 mt-1 font-serif text-3xl font-semibold tracking-tight text-foreground">
@@ -67,11 +67,11 @@ export function ConversationHistoryPage() {
       )}
       {conversations.length > 0 && (
         <>
-          <ul className="grid gap-2" aria-label="AI 对话列表">
+          <ul className="m-0 grid min-w-0 grid-cols-1 gap-2 p-0" aria-label="AI 对话列表">
             {conversations.map((conversation) => (
               <li
                 key={conversation.id}
-                className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm transition-colors hover:bg-muted/30"
+                className="flex min-w-0 items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm transition-colors hover:bg-muted/30 max-md:px-3"
               >
                 <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary" aria-hidden="true">
                   <MessageSquareText className="size-4" />
