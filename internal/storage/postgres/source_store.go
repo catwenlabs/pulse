@@ -30,7 +30,7 @@ func NewSourceStore(pool *pgxpool.Pool, ciphers ...*security.CredentialCipher) *
 
 // sourceBaseColumns is the column prefix shared by every Source read.
 const sourceBaseColumns = `id, name, driver_kind, locator, normalized_locator, config,
-	secret_ref, enabled, created_at, updated_at, archived_at`
+	secret_ref, summary_profile, enabled, created_at, updated_at, archived_at`
 
 // sourceUnreadCountColumn computes distinct Story unread counts with a
 // correlated subquery: Source browsing still exposes Entry rows, but Reader
@@ -67,10 +67,10 @@ func (store *SourceStore) Create(ctx context.Context, spec source.Spec) (source.
 	row := store.pool.QueryRow(ctx, `
 		INSERT INTO sources (
 			name, driver_kind, locator, normalized_locator, config, secret_ref,
-			navigation_position
+			summary_profile, navigation_position
 		)
 		VALUES (
-			$1, $2, $3, $4, $5, $6,
+			$1, $2, $3, $4, $5, $6, $7,
 			(SELECT COALESCE(MAX(navigation_position) + 1, 0) FROM sources)
 		)
 		RETURNING
@@ -82,6 +82,7 @@ func (store *SourceStore) Create(ctx context.Context, spec source.Spec) (source.
 		validated.NormalizedLocator,
 		config,
 		validated.SecretRef,
+		validated.SummaryProfile,
 	)
 
 	created, err := store.scanSource(row)
@@ -188,6 +189,28 @@ func (store *SourceStore) SetEnabled(ctx context.Context, id source.ID, enabled 
 	return nil
 }
 
+func (store *SourceStore) SetSummaryProfile(ctx context.Context, id source.ID, profile string) (source.Source, error) {
+	normalized, err := source.NormalizeSummaryProfile(profile)
+	if err != nil {
+		return source.Source{}, &source.ValidationError{Field: "summary_profile", Message: err.Error()}
+	}
+	row := store.pool.QueryRow(ctx, `
+		UPDATE sources
+		SET summary_profile = $2, updated_at = now()
+		WHERE id = $1 AND archived_at IS NULL
+		RETURNING
+		`+sourceColumns+`
+	`, id, normalized)
+	updated, err := store.scanSource(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return source.Source{}, fmt.Errorf("%w: %s", source.ErrNotFound, id)
+	}
+	if err != nil {
+		return source.Source{}, fmt.Errorf("set source %s summary profile: %w", id, err)
+	}
+	return updated, nil
+}
+
 func (store *SourceStore) Update(ctx context.Context, id source.ID, spec source.Spec) (source.Source, error) {
 	validated, err := spec.Validate()
 	if err != nil {
@@ -200,11 +223,12 @@ func (store *SourceStore) Update(ctx context.Context, id source.ID, spec source.
 			name = $2,
 			locator = $3,
 			normalized_locator = $4,
+			summary_profile = COALESCE(NULLIF($5, ''), summary_profile),
 			updated_at = now()
 		WHERE id = $1 AND archived_at IS NULL
 		RETURNING
 		`+sourceColumns+`
-	`, id, validated.Name, validated.Locator, validated.NormalizedLocator)
+	`, id, validated.Name, validated.Locator, validated.NormalizedLocator, spec.SummaryProfile)
 
 	updated, err := store.scanSource(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -327,6 +351,7 @@ func (store *SourceStore) scanSource(row sourceRow) (source.Source, error) {
 		&result.NormalizedLocator,
 		&result.Config,
 		&result.SecretRef,
+		&result.SummaryProfile,
 		&result.Enabled,
 		&result.CreatedAt,
 		&result.UpdatedAt,

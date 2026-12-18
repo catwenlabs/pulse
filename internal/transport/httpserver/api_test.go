@@ -85,7 +85,7 @@ type aiFakeBackend struct {
 	getDigest           func(context.Context, string) (ai.Digest, error)
 }
 
-func (fake aiFakeBackend) RequestStorySummary(ctx context.Context, storyID string) (ai.JobReceipt, error) {
+func (fake aiFakeBackend) RequestStorySummary(ctx context.Context, storyID string, _ ...string) (ai.JobReceipt, error) {
 	return fake.requestStorySummary(ctx, storyID)
 }
 

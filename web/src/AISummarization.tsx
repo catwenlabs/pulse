@@ -540,7 +540,7 @@ export function StoryDetailPage({ storyID }: { storyID: string }) {
     refetchInterval: (query) => isActiveStorySummary(query.state.data?.ai_summary) ? 1500 : false,
   })
   const requestMutation = useMutation({
-    mutationFn: () => api.requestStorySummary(storyID),
+    mutationFn: (profile?: api.SummaryProfileID | void) => api.requestStorySummary(storyID, profile || undefined),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.story(storyID) }),
   })
 
@@ -618,7 +618,11 @@ export function StoryDetailPage({ storyID }: { storyID: string }) {
             <p>{story.note}</p>
           </section>
         )}
-        <StorySummaryCard summary={summary} />
+        <StorySummaryCard
+          summary={summary}
+          onRegenerateProfile={(profile) => void requestMutation.mutateAsync(profile)}
+          regenerating={requestMutation.isPending}
+        />
         <section className="story-entry-list" aria-labelledby="story-entries-title">
           <header className="story-section-heading">
             <div>

@@ -120,7 +120,7 @@ export const StoryListItem = memo(function StoryListItem({
   const story = storyQuery.data
 
   const summaryMutation = useMutation({
-    mutationFn: () => api.requestStorySummary(storyId),
+    mutationFn: (profile?: api.SummaryProfileID | void) => api.requestStorySummary(storyId, profile || undefined),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.story(storyId) }),
   })
 
@@ -444,6 +444,8 @@ export const StoryListItem = memo(function StoryListItem({
                       loading={storyQuery.isPending && !displayedInlineSummary}
                       loadError={storyQuery.error instanceof Error ? storyQuery.error : null}
                       onRetry={() => void storyQuery.refetch()}
+                      onRegenerateProfile={(profile) => summaryMutation.mutate(profile)}
+                      regenerating={summaryMutation.isPending}
                     />
                     {summaryMutation.isError && (
                       <p className="story-request-error" role="alert">{summaryMutation.error.message}</p>

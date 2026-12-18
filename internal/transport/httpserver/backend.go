@@ -108,6 +108,7 @@ type backend struct {
 	stories       storyRepository
 	reclusterer   storyReclusterer
 	summarization ai.Summarization
+	aiSettings    ai.SettingsManager
 	chat          aichat.Chat
 	documents     documentRepository
 	publish       func(string)
@@ -224,6 +225,64 @@ func WithAIChat(base Backend, chat aichat.Chat) Backend {
 		service.chat = chat
 	}
 	return base
+}
+
+// WithAISettings attaches the runtime AI provider settings manager to a backend.
+func WithAISettings(base Backend, settings ai.SettingsManager) Backend {
+	if service, ok := base.(*backend); ok {
+		service.aiSettings = settings
+	}
+	return base
+}
+
+func (service *backend) GetAISettings(ctx context.Context) (ai.ProviderSettings, error) {
+	if service.aiSettings == nil {
+		return ai.ProviderSettings{}, ai.ErrUnavailable
+	}
+	return service.aiSettings.GetSettings(ctx)
+}
+
+func (service *backend) UpdateAISettings(ctx context.Context, input ai.ProviderSettingsInput) (ai.ProviderSettings, error) {
+	if service.aiSettings == nil {
+		return ai.ProviderSettings{}, ai.ErrUnavailable
+	}
+	return service.aiSettings.UpdateSettings(ctx, input)
+}
+
+func (service *backend) TestAISettings(ctx context.Context, input ai.ProviderSettingsInput) (ai.ProviderTestResult, error) {
+	if service.aiSettings == nil {
+		return ai.ProviderTestResult{}, ai.ErrUnavailable
+	}
+	return service.aiSettings.TestSettings(ctx, input)
+}
+
+func (service *backend) SetSourceSummaryProfile(ctx context.Context, id source.ID, profile string) (source.Source, error) {
+	type profileSetter interface {
+		SetSummaryProfile(context.Context, source.ID, string) (source.Source, error)
+	}
+	if setter, ok := service.sources.(profileSetter); ok {
+		updated, err := setter.SetSummaryProfile(ctx, id, profile)
+		if err == nil {
+			service.publishLibraryChange(string(id))
+		}
+		return updated, err
+	}
+	current, err := service.sources.Get(ctx, id)
+	if err != nil {
+		return source.Source{}, err
+	}
+	updated, err := service.sources.Update(ctx, id, source.Spec{
+		Name:           current.Name,
+		Kind:           current.Kind,
+		Locator:        current.Locator,
+		Config:         current.Config,
+		SecretRef:      current.SecretRef,
+		SummaryProfile: profile,
+	})
+	if err == nil {
+		service.publishLibraryChange(string(id))
+	}
+	return updated, err
 }
 
 // documentRepository persists imported documents. It is optional: when nil
@@ -452,11 +511,11 @@ func (service *backend) StopGeneration(ctx context.Context, conversationID strin
 	return service.chat.Stop(ctx, conversationID)
 }
 
-func (service *backend) RequestStorySummary(ctx context.Context, storyID string) (ai.JobReceipt, error) {
+func (service *backend) RequestStorySummary(ctx context.Context, storyID string, profile ...string) (ai.JobReceipt, error) {
 	if service.summarization == nil {
 		return ai.JobReceipt{}, ai.ErrUnavailable
 	}
-	return service.summarization.RequestStorySummary(ctx, storyID)
+	return service.summarization.RequestStorySummary(ctx, storyID, profile...)
 }
 
 func (service *backend) GetStorySummary(ctx context.Context, storyID string) (ai.StorySummary, error) {

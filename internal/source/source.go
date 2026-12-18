@@ -31,11 +31,12 @@ const (
 )
 
 type Spec struct {
-	Name      string
-	Kind      Kind
-	Locator   string
-	Config    json.RawMessage
-	SecretRef string
+	Name           string
+	Kind           Kind
+	Locator        string
+	Config         json.RawMessage
+	SecretRef      string
+	SummaryProfile string
 }
 
 type ValidatedSpec struct {
@@ -45,6 +46,7 @@ type ValidatedSpec struct {
 	NormalizedLocator string
 	Config            json.RawMessage
 	SecretRef         string
+	SummaryProfile    string
 }
 
 type Source struct {
@@ -55,6 +57,7 @@ type Source struct {
 	NormalizedLocator string          `json:"normalized_locator"`
 	Config            json.RawMessage `json:"config"`
 	SecretRef         string          `json:"-"`
+	SummaryProfile    string          `json:"summary_profile"`
 	Enabled           bool            `json:"enabled"`
 	CreatedAt         time.Time       `json:"created_at"`
 	UpdatedAt         time.Time       `json:"updated_at"`
@@ -115,6 +118,11 @@ func (spec Spec) Validate() (ValidatedSpec, error) {
 		}
 	}
 
+	profile, err := NormalizeSummaryProfile(spec.SummaryProfile)
+	if err != nil {
+		return ValidatedSpec{}, &ValidationError{Field: "summary_profile", Message: err.Error()}
+	}
+
 	return ValidatedSpec{
 		Name:              name,
 		Kind:              spec.Kind,
@@ -122,7 +130,23 @@ func (spec Spec) Validate() (ValidatedSpec, error) {
 		NormalizedLocator: normalized,
 		Config:            append(json.RawMessage(nil), spec.Config...),
 		SecretRef:         strings.TrimSpace(spec.SecretRef),
+		SummaryProfile:    profile,
 	}, nil
+}
+
+const DefaultSummaryProfile = "general"
+
+func NormalizeSummaryProfile(raw string) (string, error) {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	if value == "" {
+		return DefaultSummaryProfile, nil
+	}
+	switch value {
+	case "general", "tech-news", "tech-blog", "release":
+		return value, nil
+	default:
+		return "", fmt.Errorf("%q is not a supported summary profile", raw)
+	}
 }
 
 func (kind Kind) Valid() bool {

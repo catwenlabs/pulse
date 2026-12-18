@@ -391,6 +391,73 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Story"
+  /ai/profiles:
+    get:
+      operationId: listAIProfiles
+      summary: List built-in AI summary profiles
+      responses:
+        "200":
+          description: Built-in summary profiles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SummaryProfile"
+  /ai/settings:
+    get:
+      operationId: getAISettings
+      summary: Read effective AI provider settings (redacted)
+      responses:
+        "200":
+          description: Effective AI provider settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIProviderSettings"
+        "503":
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: updateAISettings
+      summary: Save AI provider settings and hot-reload the active provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AIProviderSettingsInput"
+      responses:
+        "200":
+          description: Updated AI provider settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIProviderSettings"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /ai/settings/test:
+    post:
+      operationId: testAISettings
+      summary: Test connectivity to an AI provider configuration without saving
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AIProviderSettingsInput"
+      responses:
+        "200":
+          description: Connectivity test result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIProviderTestResult"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
   /stories/{storyId}/ai-summary:
     parameters:
       - name: storyId
@@ -403,6 +470,17 @@ paths:
       operationId: requestStorySummary
       summary: Queue an explicit AI StorySummary
       description: Queues content-level summarization for one Story without changing Reader state.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                profile:
+                  type: string
+                  enum: [general, tech-news, tech-blog, release]
       responses:
         "202":
           description: StorySummary job queued
@@ -1410,6 +1488,27 @@ paths:
           $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
+  /ai/settings/test:
+    post:
+      operationId: testAISettings
+      summary: Test connectivity to an AI provider configuration without saving
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AIProviderSettingsInput"
+      responses:
+        "200":
+          description: Connectivity test result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AIProviderTestResult"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
     post:
       operationId: createConversation
       summary: Start a Conversation from a selection
@@ -1652,6 +1751,10 @@ components:
           additionalProperties: true
         secret_ref:
           type: string
+        summary_profile:
+          type: string
+          enum: [general, tech-news, tech-blog, release]
+          default: general
     Source:
       allOf:
         - $ref: "#/components/schemas/CreateSource"
@@ -1948,6 +2051,101 @@ components:
         status:
           type: string
           enum: [pending, running, retry, completed, partial, failed, dead]
+    SummaryBlock:
+      type: object
+      required: [id, title, content]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        content:
+          type: string
+        primary:
+          type: boolean
+    SummaryProfile:
+      type: object
+      required: [id, name, description, sampling, max_chars, blocks]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        sampling:
+          type: string
+          enum: [prefix, head-middle-tail]
+        max_chars:
+          type: integer
+        blocks:
+          type: array
+          items:
+            type: object
+            required: [id, title, description, required]
+            properties:
+              id:
+                type: string
+              title:
+                type: string
+              description:
+                type: string
+              required:
+                type: boolean
+              primary:
+                type: boolean
+    AIProviderSettings:
+      type: object
+      required: [provider, base_url, model, disable_thinking, has_api_key, master_key_configured, source]
+      properties:
+        provider:
+          type: string
+          enum: [disabled, openai-compatible, ollama]
+        base_url:
+          type: string
+        model:
+          type: string
+        disable_thinking:
+          type: boolean
+        has_api_key:
+          type: boolean
+        master_key_configured:
+          type: boolean
+        source:
+          type: string
+          enum: [database, env, default]
+        updated_at:
+          type: string
+          format: date-time
+    AIProviderTestResult:
+      type: object
+      required: [ok, latency_ms]
+      properties:
+        ok:
+          type: boolean
+        model:
+          type: string
+        latency_ms:
+          type: integer
+        error:
+          type: string
+    AIProviderSettingsInput:
+      type: object
+      required: [provider]
+      properties:
+        provider:
+          type: string
+          enum: [disabled, openai-compatible, ollama]
+        base_url:
+          type: string
+        model:
+          type: string
+        api_key:
+          type: string
+        clear_api_key:
+          type: boolean
+        disable_thinking:
+          type: boolean
     StoryAISummary:
       type: object
       required: [story_id, status]
@@ -1958,12 +2156,19 @@ components:
         status:
           type: string
           enum: [not_requested, queued, running, completed, partial, failed, stale, unavailable]
+        profile:
+          type: string
+          enum: [general, tech-news, tech-blog, release]
         overview:
           type: string
         key_points:
           type: array
           items:
             type: string
+        blocks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SummaryBlock"
         sources:
           type: array
           items:

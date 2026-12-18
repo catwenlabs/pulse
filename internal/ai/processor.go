@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	defaultAILease = 2 * time.Minute
+	defaultAILease = 5 * time.Minute
 	maxAIAttempts  = 3
 )
 
@@ -95,13 +95,11 @@ func (processor *Processor) processStorySummary(ctx context.Context, job Job) er
 	if err := json.Unmarshal(job.Payload, &snapshot); err != nil {
 		return fmt.Errorf("decode StorySummary job payload: %w", err)
 	}
-	response, err := processor.provider.Generate(ctx, storySummaryRequest(snapshot))
+	result, err := generateWithRepair(ctx, processor.provider, storySummaryRequest(snapshot), func(content string) (GeneratedStorySummary, error) {
+		return parseStorySummary(content, snapshot)
+	})
 	if err != nil {
 		return fmt.Errorf("generate StorySummary: %w", err)
-	}
-	result, err := parseStorySummary(response.Content, snapshot)
-	if err != nil {
-		return err
 	}
 	return processor.store.CompleteStorySummary(
 		ctx,
@@ -121,13 +119,9 @@ func (processor *Processor) processDigest(ctx context.Context, job Job) error {
 	if err := json.Unmarshal(job.Payload, &payload); err != nil {
 		return fmt.Errorf("decode Digest job payload: %w", err)
 	}
-	response, err := processor.provider.Generate(ctx, digestRequest(payload.Items, processor.maxDigestTokens))
+	result, err := runMapReduceDigest(ctx, processor.provider, payload.Items, processor.maxDigestTokens)
 	if err != nil {
 		return fmt.Errorf("generate Digest: %w", err)
-	}
-	result, err := parseDigest(response.Content, payload.Items)
-	if err != nil {
-		return err
 	}
 	return processor.store.CompleteDigest(
 		ctx,

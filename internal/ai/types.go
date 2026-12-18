@@ -41,8 +41,8 @@ const (
 )
 
 const (
-	StorySummaryPromptVersion = "story-summary-v1"
-	DigestPromptVersion       = "catch-up-digest-title-only-v1"
+	StorySummaryPromptVersion = "story-summary-v2"
+	DigestPromptVersion       = "catch-up-digest-v2"
 )
 
 var (
@@ -126,6 +126,7 @@ type StoryEntrySnapshot struct {
 type StorySnapshot struct {
 	StoryID               string               `json:"story_id"`
 	Title                 string               `json:"title"`
+	Profile               string               `json:"profile,omitempty"`
 	Entries               []StoryEntrySnapshot `json:"entries"`
 	MembershipFingerprint string               `json:"membership_fingerprint,omitempty"`
 	InputFingerprint      string               `json:"input_fingerprint"`
@@ -134,6 +135,8 @@ type StorySnapshot struct {
 type DigestStorySnapshot struct {
 	Label            string     `json:"label"`
 	StoryID          string     `json:"story_id"`
+	SourceID         string     `json:"source_id,omitempty"`
+	Profile          string     `json:"profile,omitempty"`
 	Title            string     `json:"title"`
 	SourceTitle      string     `json:"source_title,omitempty"`
 	EntryCount       int        `json:"entry_count"`
@@ -197,11 +200,20 @@ type SummarySource struct {
 	Note        string `json:"note"`
 }
 
+type SummaryBlock struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Content string `json:"content"`
+	Primary bool   `json:"primary,omitempty"`
+}
+
 type StorySummary struct {
 	StoryID          string          `json:"story_id"`
 	Status           ArtifactStatus  `json:"status"`
+	Profile          string          `json:"profile,omitempty"`
 	Overview         string          `json:"overview,omitempty"`
 	KeyPoints        []string        `json:"key_points,omitempty"`
+	Blocks           []SummaryBlock  `json:"blocks,omitempty"`
 	Sources          []SummarySource `json:"sources,omitempty"`
 	Provider         string          `json:"provider,omitempty"`
 	Model            string          `json:"model,omitempty"`
@@ -228,6 +240,7 @@ type DigestPriority struct {
 type DigestStory struct {
 	Label       string     `json:"label"`
 	StoryID     string     `json:"story_id"`
+	Profile     string     `json:"profile,omitempty"`
 	Title       string     `json:"title"`
 	EntryCount  int        `json:"entry_count"`
 	SourceCount int        `json:"source_count"`
@@ -265,8 +278,10 @@ type Digest struct {
 }
 
 type GeneratedStorySummary struct {
+	Profile   string
 	Overview  string
 	KeyPoints []string
+	Blocks    []SummaryBlock
 	Sources   []SummarySource
 }
 
@@ -306,7 +321,7 @@ type Store interface {
 }
 
 type Summarization interface {
-	RequestStorySummary(context.Context, string) (JobReceipt, error)
+	RequestStorySummary(context.Context, string, ...string) (JobReceipt, error)
 	GetStorySummary(context.Context, string) (StorySummary, error)
 	PreviewDigest(context.Context, DigestScope) (DigestPreview, error)
 	RequestDigest(context.Context, DigestScope) (JobReceipt, error)

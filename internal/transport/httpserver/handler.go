@@ -101,12 +101,22 @@ type Backend interface {
 }
 
 type aiBackend interface {
-	RequestStorySummary(context.Context, string) (ai.JobReceipt, error)
+	RequestStorySummary(context.Context, string, ...string) (ai.JobReceipt, error)
 	GetStorySummary(context.Context, string) (ai.StorySummary, error)
 	PreviewDigest(context.Context, ai.DigestScope) (ai.DigestPreview, error)
 	RequestDigest(context.Context, ai.DigestScope) (ai.JobReceipt, error)
 	ListDigests(context.Context, int) ([]ai.Digest, error)
 	GetDigest(context.Context, string) (ai.Digest, error)
+}
+
+type aiSettingsBackend interface {
+	GetAISettings(context.Context) (ai.ProviderSettings, error)
+	UpdateAISettings(context.Context, ai.ProviderSettingsInput) (ai.ProviderSettings, error)
+	TestAISettings(context.Context, ai.ProviderSettingsInput) (ai.ProviderTestResult, error)
+}
+
+type sourceProfileBackend interface {
+	SetSourceSummaryProfile(context.Context, source.ID, string) (source.Source, error)
 }
 
 func NewHandler(backends ...Backend) http.Handler {
@@ -173,6 +183,10 @@ func newHandler(backend Backend, web fs.FS, hub *events.LibraryChangeHub) http.H
 	mux.HandleFunc("PATCH /api/v1/stories", markStoriesRead(backend))
 	mux.HandleFunc("GET /api/v1/stories/{id}", getStory(backend))
 	mux.HandleFunc("POST /api/v1/stories/{id}/ai-summary", requestStorySummary(backend))
+	mux.HandleFunc("GET /api/v1/ai/profiles", listAIProfiles())
+	mux.HandleFunc("GET /api/v1/ai/settings", getAISettings(backend))
+	mux.HandleFunc("PUT /api/v1/ai/settings", updateAISettings(backend))
+	mux.HandleFunc("POST /api/v1/ai/settings/test", testAISettings(backend))
 	mux.HandleFunc("PATCH /api/v1/stories/{id}", updateStory(backend))
 	mux.HandleFunc("PUT /api/v1/stories/{id}/representative", setStoryRepresentative(backend))
 	mux.HandleFunc("POST /api/v1/stories/{id}/merge", mergeStory(backend))
@@ -260,6 +274,70 @@ func getStory(backend Backend) http.HandlerFunc {
 	}
 }
 
+func listAIProfiles() http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, ai.BuiltinProfiles())
+	}
+}
+
+func getAISettings(backend Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		service, ok := backend.(aiSettingsBackend)
+		if !ok {
+			writeProblem(w, http.StatusServiceUnavailable, "ai_unavailable", ai.ErrUnavailable.Error(), "")
+			return
+		}
+		settings, err := service.GetAISettings(request.Context())
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, settings)
+	}
+}
+
+func updateAISettings(backend Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		service, ok := backend.(aiSettingsBackend)
+		if !ok {
+			writeProblem(w, http.StatusServiceUnavailable, "ai_unavailable", ai.ErrUnavailable.Error(), "")
+			return
+		}
+		var body ai.ProviderSettingsInput
+		if err := decodeJSONBody(w, request, &body); err != nil {
+			writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error(), "")
+			return
+		}
+		settings, err := service.UpdateAISettings(request.Context(), body)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, settings)
+	}
+}
+
+func testAISettings(backend Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		service, ok := backend.(aiSettingsBackend)
+		if !ok {
+			writeProblem(w, http.StatusServiceUnavailable, "ai_unavailable", ai.ErrUnavailable.Error(), "")
+			return
+		}
+		var body ai.ProviderSettingsInput
+		if err := decodeJSONBody(w, request, &body); err != nil {
+			writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error(), "")
+			return
+		}
+		result, err := service.TestAISettings(request.Context(), body)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	}
+}
+
 func requestStorySummary(backend Backend) http.HandlerFunc {
 	return func(w http.ResponseWriter, request *http.Request) {
 		service, ok := backend.(aiBackend)
@@ -267,7 +345,24 @@ func requestStorySummary(backend Backend) http.HandlerFunc {
 			writeProblem(w, http.StatusServiceUnavailable, "ai_unavailable", ai.ErrUnavailable.Error(), "")
 			return
 		}
-		job, err := service.RequestStorySummary(request.Context(), request.PathValue("id"))
+		var body struct {
+			Profile string `json:"profile"`
+		}
+		if request.ContentLength != 0 {
+			if err := decodeJSONBody(w, request, &body); err != nil {
+				writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error(), "")
+				return
+			}
+		}
+		var (
+			job ai.JobReceipt
+			err error
+		)
+		if strings.TrimSpace(body.Profile) != "" {
+			job, err = service.RequestStorySummary(request.Context(), request.PathValue("id"), body.Profile)
+		} else {
+			job, err = service.RequestStorySummary(request.Context(), request.PathValue("id"))
+		}
 		if err != nil {
 			writeDomainError(w, err)
 			return
@@ -1467,9 +1562,10 @@ func updateSource(backend Backend) http.HandlerFunc {
 	return func(w http.ResponseWriter, request *http.Request) {
 		request.Body = http.MaxBytesReader(w, request.Body, 1<<20)
 		var body struct {
-			Enabled *bool   `json:"enabled"`
-			Name    *string `json:"name"`
-			Locator *string `json:"locator"`
+			Enabled        *bool   `json:"enabled"`
+			Name           *string `json:"name"`
+			Locator        *string `json:"locator"`
+			SummaryProfile *string `json:"summary_profile"`
 		}
 		decoder := json.NewDecoder(request.Body)
 		decoder.DisallowUnknownFields()
@@ -1485,10 +1581,22 @@ func updateSource(backend Backend) http.HandlerFunc {
 		switch {
 		case body.Name != nil && body.Locator != nil && body.Enabled == nil:
 			updated, err = backend.UpdateSource(request.Context(), id, *body.Name, *body.Locator)
-		case body.Enabled != nil && body.Name == nil && body.Locator == nil:
+			if err == nil && body.SummaryProfile != nil {
+				if profileService, ok := backend.(sourceProfileBackend); ok {
+					updated, err = profileService.SetSourceSummaryProfile(request.Context(), id, *body.SummaryProfile)
+				}
+			}
+		case body.Enabled != nil && body.Name == nil && body.Locator == nil && body.SummaryProfile == nil:
 			updated, err = backend.SetSourceEnabled(request.Context(), id, *body.Enabled)
+		case body.SummaryProfile != nil && body.Name == nil && body.Locator == nil && body.Enabled == nil:
+			profileService, ok := backend.(sourceProfileBackend)
+			if !ok {
+				writeProblem(w, http.StatusBadRequest, "invalid_request", "summary_profile updates are not supported", "summary_profile")
+				return
+			}
+			updated, err = profileService.SetSourceSummaryProfile(request.Context(), id, *body.SummaryProfile)
 		default:
-			writeProblem(w, http.StatusBadRequest, "invalid_request", "provide enabled, or both name and locator", "")
+			writeProblem(w, http.StatusBadRequest, "invalid_request", "provide enabled, summary_profile, or both name and locator", "")
 			return
 		}
 		if err != nil {
@@ -1585,22 +1693,24 @@ func createSource(backend Backend) http.HandlerFunc {
 		decoder.DisallowUnknownFields()
 
 		var body struct {
-			Name      string          `json:"name"`
-			Kind      source.Kind     `json:"kind"`
-			Locator   string          `json:"locator"`
-			Config    json.RawMessage `json:"config"`
-			SecretRef string          `json:"secret_ref"`
+			Name           string          `json:"name"`
+			Kind           source.Kind     `json:"kind"`
+			Locator        string          `json:"locator"`
+			Config         json.RawMessage `json:"config"`
+			SecretRef      string          `json:"secret_ref"`
+			SummaryProfile string          `json:"summary_profile"`
 		}
 		if err := decoder.Decode(&body); err != nil {
 			writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error(), "")
 			return
 		}
 		created, err := backend.CreateSource(request.Context(), source.Spec{
-			Name:      body.Name,
-			Kind:      body.Kind,
-			Locator:   body.Locator,
-			Config:    body.Config,
-			SecretRef: body.SecretRef,
+			Name:           body.Name,
+			Kind:           body.Kind,
+			Locator:        body.Locator,
+			Config:         body.Config,
+			SecretRef:      body.SecretRef,
+			SummaryProfile: body.SummaryProfile,
 		})
 		if err != nil {
 			writeDomainError(w, err)

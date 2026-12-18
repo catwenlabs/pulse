@@ -23,7 +23,7 @@ type Service struct {
 func NewService(store Store, provider Provider, options ServiceOptions) *Service {
 	maxStories := options.MaxDigestStories
 	if maxStories <= 0 {
-		maxStories = 100
+		maxStories = 2000
 	}
 	return &Service{
 		store:            store,
@@ -32,16 +32,39 @@ func NewService(store Store, provider Provider, options ServiceOptions) *Service
 	}
 }
 
-func (service *Service) RequestStorySummary(ctx context.Context, storyID string) (JobReceipt, error) {
+func (service *Service) providerAvailable() bool {
 	if service.provider == nil {
+		return false
+	}
+	if check, ok := service.provider.(interface{ Enabled() bool }); ok {
+		return check.Enabled()
+	}
+	return true
+}
+
+func (service *Service) RequestStorySummary(ctx context.Context, storyID string, profileOverride ...string) (JobReceipt, error) {
+	if !service.providerAvailable() {
 		return JobReceipt{}, ErrUnavailable
 	}
 	if storyID == "" {
 		return JobReceipt{}, fmt.Errorf("story ID is required")
 	}
+	var requestedProfile string
+	if len(profileOverride) > 0 && profileOverride[0] != "" {
+		resolved, err := ResolveProfile(profileOverride[0])
+		if err != nil {
+			return JobReceipt{}, err
+		}
+		requestedProfile = resolved.ID
+	}
 	snapshot, err := service.store.SnapshotStory(ctx, storyID)
 	if err != nil {
 		return JobReceipt{}, err
+	}
+	if requestedProfile != "" {
+		snapshot.Profile = requestedProfile
+	} else if snapshot.Profile == "" {
+		snapshot.Profile = ProfileGeneral
 	}
 	_, receipt, err := service.store.EnqueueStorySummary(
 		ctx,
@@ -76,7 +99,7 @@ func (service *Service) GetStorySummary(ctx context.Context, storyID string) (St
 }
 
 func (service *Service) RequestDigest(ctx context.Context, scope DigestScope) (JobReceipt, error) {
-	if service.provider == nil {
+	if !service.providerAvailable() {
 		return JobReceipt{}, ErrUnavailable
 	}
 	if err := validateDigestScope(scope, service.maxDigestStories); err != nil {

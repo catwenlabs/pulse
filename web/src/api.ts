@@ -1,4 +1,5 @@
 export type SourceKind = 'rss' | 'json-api' | 'html' | 'webhook' | 'manual' | 'file'
+export type SummaryProfileID = 'general' | 'tech-news' | 'tech-blog' | 'release'
 
 export interface Source {
   id: string
@@ -7,6 +8,7 @@ export interface Source {
   locator: string
   normalized_locator: string
   config: Record<string, unknown>
+  summary_profile?: SummaryProfileID
   enabled: boolean
   created_at: string
   updated_at: string
@@ -40,11 +42,13 @@ export interface CreateSourceInput {
   kind: SourceKind
   locator: string
   config?: Record<string, unknown>
+  summary_profile?: SummaryProfileID
 }
 
 export interface UpdateSourceInput {
-  name: string
-  locator: string
+  name?: string
+  locator?: string
+  summary_profile?: SummaryProfileID
 }
 
 export interface PreviewCandidate {
@@ -150,11 +154,64 @@ export interface SummarySource {
   note: string
 }
 
+export interface SummaryBlock {
+  id: string
+  title: string
+  content: string
+  primary?: boolean
+}
+
+export interface SummaryProfile {
+  id: SummaryProfileID
+  name: string
+  description: string
+  sampling: 'prefix' | 'head-middle-tail'
+  max_chars: number
+  blocks: Array<{
+    id: string
+    title: string
+    description: string
+    required: boolean
+    primary?: boolean
+  }>
+}
+
+export type AIProviderMode = 'disabled' | 'openai-compatible' | 'ollama'
+
+export interface AIProviderSettings {
+  provider: AIProviderMode
+  base_url: string
+  model: string
+  disable_thinking: boolean
+  has_api_key: boolean
+  master_key_configured: boolean
+  source: 'database' | 'env' | 'default'
+  updated_at?: string
+}
+
+export interface AIProviderTestResult {
+  ok: boolean
+  model?: string
+  latency_ms: number
+  error?: string
+}
+
+export interface AIProviderSettingsInput {
+  provider: AIProviderMode
+  base_url?: string
+  model?: string
+  api_key?: string
+  clear_api_key?: boolean
+  disable_thinking?: boolean
+}
+
 export interface StoryAISummary {
   story_id: string
   status: AIArtifactStatus
+  profile?: SummaryProfileID
   overview?: string
   key_points?: string[]
+  blocks?: SummaryBlock[]
   sources?: SummarySource[]
   provider?: string
   model?: string
@@ -499,9 +556,40 @@ export function getStory(id: string): Promise<Story> {
   return request<Story>(`/api/v1/stories/${id}`)
 }
 
-export function requestStorySummary(storyID: string): Promise<AIJob> {
+export function requestStorySummary(storyID: string, profile?: SummaryProfileID): Promise<AIJob> {
+  if (profile) {
+    return request<AIJob>(`/api/v1/stories/${storyID}/ai-summary`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile }),
+    })
+  }
   return request<AIJob>(`/api/v1/stories/${storyID}/ai-summary`, {
     method: 'POST',
+  })
+}
+
+export function listAIProfiles(): Promise<SummaryProfile[]> {
+  return requestList<SummaryProfile>('/api/v1/ai/profiles')
+}
+
+export function getAISettings(): Promise<AIProviderSettings> {
+  return request<AIProviderSettings>('/api/v1/ai/settings')
+}
+
+export function updateAISettings(input: AIProviderSettingsInput): Promise<AIProviderSettings> {
+  return request<AIProviderSettings>('/api/v1/ai/settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
+export function testAISettings(input: AIProviderSettingsInput): Promise<AIProviderTestResult> {
+  return request<AIProviderTestResult>('/api/v1/ai/settings/test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
   })
 }
 

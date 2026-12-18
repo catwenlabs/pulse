@@ -1,7 +1,21 @@
 import { FileText, Loader2 } from 'lucide-react'
 
-import type { StoryAISummary } from '../api'
+import type { StoryAISummary, SummaryProfileID } from '../api'
 import { Button } from './ui/button'
+
+export const summaryProfileOptions: Array<{ id: SummaryProfileID; label: string }> = [
+  { id: 'general', label: '通用摘要' },
+  { id: 'tech-news', label: '科技快讯' },
+  { id: 'tech-blog', label: '深度技术文' },
+  { id: 'release', label: '版本变更' },
+]
+
+export const summaryProfileLabels: Record<string, string> = {
+  general: '通用摘要',
+  'tech-news': '科技快讯',
+  'tech-blog': '深度技术文',
+  release: '版本变更',
+}
 
 export const statusLabels: Record<string, string> = {
   not_requested: '尚未生成',
@@ -30,11 +44,15 @@ export function StorySummaryCard({
   loading = false,
   loadError = null,
   onRetry,
+  onRegenerateProfile,
+  regenerating = false,
 }: {
   summary?: StoryAISummary
   loading?: boolean
   loadError?: Error | null
   onRetry?: () => void
+  onRegenerateProfile?: (profile: SummaryProfileID) => void
+  regenerating?: boolean
 }) {
   if (loading) {
     return (
@@ -75,6 +93,8 @@ export function StorySummaryCard({
       </section>
     )
   }
+  const activeProfile = (summary.profile || 'general') as SummaryProfileID
+  const hasBlocks = Boolean(summary.blocks && summary.blocks.length > 0)
   return (
     <section className="ai-summary-card story-summary-card pb-6" aria-labelledby="story-summary-title">
       <header className="ai-card-heading story-summary-heading">
@@ -85,7 +105,26 @@ export function StorySummaryCard({
             <h2 id="story-summary-title">内容摘要</h2>
           </div>
         </div>
-        <span className={`ai-status ai-status-${summary.status}`}>{statusLabels[summary.status] ?? summary.status}</span>
+        <div className="flex items-center gap-2">
+          {onRegenerateProfile ? (
+            <select
+              aria-label="切换摘要模板"
+              className="h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+              value={activeProfile}
+              disabled={regenerating || isActiveStorySummary(summary)}
+              onChange={(event) => onRegenerateProfile(event.target.value as SummaryProfileID)}
+            >
+              {summaryProfileOptions.map((option) => (
+                <option key={option.id} value={option.id}>{option.label}</option>
+              ))}
+            </select>
+          ) : (
+            <span className="rounded-md border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+              {summaryProfileLabels[activeProfile] ?? activeProfile}
+            </span>
+          )}
+          <span className={`ai-status ai-status-${summary.status}`}>{statusLabels[summary.status] ?? summary.status}</span>
+        </div>
       </header>
       {summary.error && <p className="ai-error-box">{summary.error}</p>}
       {isActiveStorySummary(summary) && (
@@ -94,20 +133,33 @@ export function StorySummaryCard({
           摘要正在生成，完成后会自动更新。
         </p>
       )}
-      {summary.overview && (
-        <div className="ai-overview">
-          <span className="ai-overview-label">AI 速览</span>
-          <p>{summary.overview}</p>
+      {hasBlocks ? (
+        <div className="grid gap-3">
+          {summary.blocks!.map((block) => (
+            <div className={block.primary ? 'ai-overview' : 'story-summary-section'} key={block.id}>
+              <span className="ai-overview-label">{block.title}</span>
+              <p>{block.content}</p>
+            </div>
+          ))}
         </div>
-      )}
-      {summary.key_points && summary.key_points.length > 0 && (
-        <section className="story-summary-section" aria-labelledby="story-key-points-title">
-          <div className="story-summary-section-heading">
-            <h3 id="story-key-points-title">重点提要</h3>
-            <span>{summary.key_points.length} 条</span>
-          </div>
-          <ul className="ai-key-point-list">{summary.key_points.map((point) => <li key={point}>{point}</li>)}</ul>
-        </section>
+      ) : (
+        <>
+          {summary.overview && (
+            <div className="ai-overview">
+              <span className="ai-overview-label">AI 速览</span>
+              <p>{summary.overview}</p>
+            </div>
+          )}
+          {summary.key_points && summary.key_points.length > 0 && (
+            <section className="story-summary-section" aria-labelledby="story-key-points-title">
+              <div className="story-summary-section-heading">
+                <h3 id="story-key-points-title">重点提要</h3>
+                <span>{summary.key_points.length} 条</span>
+              </div>
+              <ul className="ai-key-point-list">{summary.key_points.map((point) => <li key={point}>{point}</li>)}</ul>
+            </section>
+          )}
+        </>
       )}
       {summary.sources && summary.sources.length > 0 && (
         <section className="ai-source-section story-summary-sources" aria-labelledby="story-summary-sources-title">

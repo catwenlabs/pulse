@@ -835,7 +835,7 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: 'Renamed Feed' })).toBeInTheDocument()
     expect(vi.mocked(fetch)).toHaveBeenCalledWith('/api/v1/sources/source-1', expect.objectContaining({
       method: 'PATCH',
-      body: '{"name":"Renamed Feed","locator":"https://example.com/new.xml"}',
+      body: '{"name":"Renamed Feed","locator":"https://example.com/new.xml","summary_profile":"general"}',
     }))
   })
 

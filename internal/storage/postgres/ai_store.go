@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	defaultAIDigestLimit   = 1000
+	defaultAIDigestLimit   = 2000
 	defaultAIMaxActiveJobs = 4
 	maxAIStoryEntries      = 8
 	maxAIEntryText         = 20000
@@ -54,6 +54,7 @@ func (store *AIStore) SnapshotStory(ctx context.Context, storyID string) (ai.Sto
 	err = store.pool.QueryRow(ctx, `
 		SELECT
 			coalesce(nullif(story.display_title, ''), nullif(representative.source_title, ''), ''),
+			coalesce(nullif(rep_source.summary_profile, ''), 'general'),
 			coalesce((
 				SELECT string_agg(member.entry_id::text, ',' ORDER BY member.entry_id)
 				FROM story_entries AS member
@@ -61,8 +62,9 @@ func (store *AIStore) SnapshotStory(ctx context.Context, storyID string) (ai.Sto
 			), '')
 		FROM stories AS story
 		JOIN entries AS representative ON representative.id = story.representative_entry_id
+		LEFT JOIN sources AS rep_source ON rep_source.id = representative.source_id
 		WHERE story.id = $1
-	`, resolvedID).Scan(&snapshot.Title, &membership)
+	`, resolvedID).Scan(&snapshot.Title, &snapshot.Profile, &membership)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ai.StorySnapshot{}, fmt.Errorf("%w: Story %s", ai.ErrNotFound, storyID)
 	}
@@ -139,6 +141,8 @@ func (store *AIStore) SnapshotUnreadStories(ctx context.Context, scope ai.Digest
 	query := fmt.Sprintf(`
 		SELECT
 			story.id,
+			entry.source_id::text,
+			coalesce(nullif(rep_source.summary_profile, ''), 'general'),
 			coalesce(nullif(story.display_title, ''), nullif(entry.source_title, ''), ''),
 			entry.source_title,
 			aggregate.entry_count,
@@ -146,6 +150,7 @@ func (store *AIStore) SnapshotUnreadStories(ctx context.Context, scope ai.Digest
 			story.sort_time
 		FROM stories AS story
 		JOIN entries AS entry ON entry.id = story.representative_entry_id
+		LEFT JOIN sources AS rep_source ON rep_source.id = entry.source_id
 		JOIN LATERAL (
 			SELECT
 				count(*)::integer AS entry_count,
@@ -171,6 +176,8 @@ func (store *AIStore) SnapshotUnreadStories(ctx context.Context, scope ai.Digest
 		var item ai.DigestStorySnapshot
 		if err := rows.Scan(
 			&item.StoryID,
+			&item.SourceID,
+			&item.Profile,
 			&item.Title,
 			&item.SourceTitle,
 			&item.EntryCount,
@@ -195,15 +202,16 @@ func (store *AIStore) GetStorySummary(ctx context.Context, storyID string) (ai.S
 		return ai.StorySummary{}, err
 	}
 	var item ai.StorySummary
-	var keyPointsJSON, sourcesJSON []byte
+	var keyPointsJSON, blocksJSON, sourcesJSON []byte
 	err = store.pool.QueryRow(ctx, `
-		SELECT story_id, status, overview, key_points, source_notes,
+		SELECT story_id, status, coalesce(nullif(profile, ''), 'general'),
+		       overview, key_points, blocks, source_notes,
 		       provider, model, prompt_version, input_fingerprint, error,
 		       created_at, updated_at
 		FROM story_ai_summaries
 		WHERE story_id = $1
 	`, resolvedID).Scan(
-		&item.StoryID, &item.Status, &item.Overview, &keyPointsJSON, &sourcesJSON,
+		&item.StoryID, &item.Status, &item.Profile, &item.Overview, &keyPointsJSON, &blocksJSON, &sourcesJSON,
 		&item.Provider, &item.Model, &item.PromptVersion, &item.InputFingerprint, &item.Error,
 		&item.CreatedAt, &item.UpdatedAt,
 	)
@@ -215,6 +223,9 @@ func (store *AIStore) GetStorySummary(ctx context.Context, storyID string) (ai.S
 	}
 	if err := decodeJSONValue(keyPointsJSON, &item.KeyPoints); err != nil {
 		return ai.StorySummary{}, fmt.Errorf("decode StorySummary key points: %w", err)
+	}
+	if err := decodeJSONValue(blocksJSON, &item.Blocks); err != nil {
+		return ai.StorySummary{}, fmt.Errorf("decode StorySummary blocks: %w", err)
 	}
 	if err := decodeJSONValue(sourcesJSON, &item.Sources); err != nil {
 		return ai.StorySummary{}, fmt.Errorf("decode StorySummary sources: %w", err)
@@ -274,19 +285,24 @@ func (store *AIStore) EnqueueStorySummary(
 	if err := store.ensureQueueCapacity(ctx, tx); err != nil {
 		return ai.StorySummary{}, ai.JobReceipt{}, err
 	}
+	profileID := snapshot.Profile
+	if profileID == "" {
+		profileID = ai.ProfileGeneral
+	}
 	var summary ai.StorySummary
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO story_ai_summaries (
-			story_id, status, provider, model, prompt_version, input_fingerprint, error
+			story_id, status, profile, provider, model, prompt_version, input_fingerprint, error
 		)
-		VALUES ($1, 'queued', $2, $3, $4, $5, '')
+		VALUES ($1, 'queued', $2, $3, $4, $5, $6, '')
 		ON CONFLICT (story_id) DO UPDATE SET
-			status = 'queued', overview = '', key_points = '[]'::jsonb,
+			status = 'queued', profile = EXCLUDED.profile, overview = '',
+			key_points = '[]'::jsonb, blocks = '[]'::jsonb,
 			source_notes = '[]'::jsonb, provider = EXCLUDED.provider,
 			model = EXCLUDED.model, prompt_version = EXCLUDED.prompt_version,
 			input_fingerprint = EXCLUDED.input_fingerprint, error = '', updated_at = now()
 		RETURNING story_id
-	`, snapshot.StoryID, metadata.Name, metadata.Model, ai.StorySummaryPromptVersion, snapshot.InputFingerprint).Scan(&summary.StoryID); err != nil {
+	`, snapshot.StoryID, profileID, metadata.Name, metadata.Model, ai.StorySummaryPromptVersion, snapshot.InputFingerprint).Scan(&summary.StoryID); err != nil {
 		return ai.StorySummary{}, ai.JobReceipt{}, fmt.Errorf("create StorySummary artifact: %w", err)
 	}
 	var job ai.Job
@@ -322,7 +338,8 @@ func (store *AIStore) GetDigest(ctx context.Context, digestID string) (ai.Digest
 	}
 	rows, err := store.pool.Query(ctx, `
 		SELECT
-			ref.label, ref.story_id, ref.story_title, ref.entry_count, ref.source_count,
+			ref.label, ref.story_id, coalesce(nullif(ref.profile, ''), 'general'),
+			ref.story_title, ref.entry_count, ref.source_count,
 			(EXISTS (SELECT 1 FROM stories WHERE id = ref.story_id)
 			 OR EXISTS (SELECT 1 FROM story_aliases WHERE alias_id = ref.story_id)),
 			ref.sort_time,
@@ -342,7 +359,7 @@ func (store *AIStore) GetDigest(ctx context.Context, digestID string) (ai.Digest
 	defer rows.Close()
 	for rows.Next() {
 		var story ai.DigestStory
-		if err := rows.Scan(&story.Label, &story.StoryID, &story.Title, &story.EntryCount, &story.SourceCount, &story.Available, &story.SortTime, &story.SourceTitle); err != nil {
+		if err := rows.Scan(&story.Label, &story.StoryID, &story.Profile, &story.Title, &story.EntryCount, &story.SourceCount, &story.Available, &story.SortTime, &story.SourceTitle); err != nil {
 			return ai.Digest{}, fmt.Errorf("scan Digest Story reference: %w", err)
 		}
 		item.Stories = append(item.Stories, story)
@@ -464,12 +481,16 @@ func (store *AIStore) EnqueueDigest(
 		return ai.Digest{}, ai.JobReceipt{}, fmt.Errorf("create Digest artifact: %w", err)
 	}
 	for _, item := range items {
+		profileID := item.Profile
+		if profileID == "" {
+			profileID = ai.ProfileGeneral
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO ai_digest_stories (
-				digest_id, label, story_id, story_title, entry_count, source_count, sort_time, input_fingerprint
+				digest_id, label, story_id, profile, story_title, entry_count, source_count, sort_time, input_fingerprint
 			)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		`, digest.ID, item.Label, item.StoryID, item.Title, item.EntryCount, item.SourceCount, item.SortTime, item.InputFingerprint); err != nil {
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		`, digest.ID, item.Label, item.StoryID, profileID, item.Title, item.EntryCount, item.SourceCount, item.SortTime, item.InputFingerprint); err != nil {
 			return ai.Digest{}, ai.JobReceipt{}, fmt.Errorf("save Digest Story snapshot: %w", err)
 		}
 	}
@@ -566,9 +587,17 @@ func (store *AIStore) CompleteStorySummary(
 	if err != nil {
 		return fmt.Errorf("encode StorySummary key points: %w", err)
 	}
+	blocks, err := json.Marshal(result.Blocks)
+	if err != nil {
+		return fmt.Errorf("encode StorySummary blocks: %w", err)
+	}
 	sources, err := json.Marshal(result.Sources)
 	if err != nil {
 		return fmt.Errorf("encode StorySummary sources: %w", err)
+	}
+	profileID := result.Profile
+	if profileID == "" {
+		profileID = ai.ProfileGeneral
 	}
 	tx, err := store.pool.Begin(ctx)
 	if err != nil {
@@ -577,10 +606,10 @@ func (store *AIStore) CompleteStorySummary(
 	defer func() { _ = tx.Rollback(ctx) }()
 	tag, err := tx.Exec(ctx, `
 		UPDATE story_ai_summaries
-		SET status = 'completed', overview = $2, key_points = $3, source_notes = $4,
-		    provider = $5, model = $6, prompt_version = $7, error = '', updated_at = now()
-		WHERE story_id = $1 AND job_id = $8
-	`, job.TargetID, result.Overview, keyPoints, sources, metadata.Name, metadata.Model,
+		SET status = 'completed', profile = $2, overview = $3, key_points = $4, blocks = $5,
+		    source_notes = $6, provider = $7, model = $8, prompt_version = $9, error = '', updated_at = now()
+		WHERE story_id = $1 AND job_id = $10
+	`, job.TargetID, profileID, result.Overview, keyPoints, blocks, sources, metadata.Name, metadata.Model,
 		ai.StorySummaryPromptVersion, job.ID)
 	if err != nil {
 		return fmt.Errorf("complete StorySummary artifact: %w", err)

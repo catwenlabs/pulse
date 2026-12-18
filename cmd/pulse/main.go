@@ -107,42 +107,41 @@ func runContext(ctx context.Context, cfg config.Config, ready ...chan<- struct{}
 		}
 	}
 	storyProcessor := story.NewProcessor(storyStore, embeddingProvider, changeHub.PublishSource)
-	var aiStore *postgresstore.AIStore
-	var aiProvider ai.Provider
-	var aiService ai.Summarization
-	var aiChatService aichat.Chat
-	if cfg.AIProvider != "" && cfg.AIProvider != "disabled" {
-		aiStore = postgresstore.NewAIStore(pool, postgresstore.AIStoreOptions{
-			MaxActiveJobs: cfg.AIMaxActiveJobs,
-		})
-		adapter, adapterErr := ai.NewOpenAICompatible(ai.OpenAICompatibleConfig{
-			ProviderName:    cfg.AIProvider,
+	aiStore := postgresstore.NewAIStore(pool, postgresstore.AIStoreOptions{
+		MaxActiveJobs: cfg.AIMaxActiveJobs,
+	})
+	aiSettingsStore := postgresstore.NewAISettingsStore(pool, credentialCipher)
+	aiProvider := ai.NewDynamicProvider(nil)
+	aiSettingsService := ai.NewSettingsService(aiSettingsStore, aiProvider, ai.SettingsServiceOptions{
+		Fallback: ai.ProviderSettingsRecord{
+			Provider:        cfg.AIProvider,
 			BaseURL:         cfg.AIBaseURL,
-			APIKey:          cfg.AIAPIKey,
 			Model:           cfg.AIModel,
-			Headers:         cfg.AIHeaders,
-			Timeout:         cfg.AITimeout,
+			APIKey:          cfg.AIAPIKey,
 			DisableThinking: true,
-		})
-		if adapterErr != nil {
-			return fmt.Errorf("configure AI Provider: %w", adapterErr)
-		}
-		aiProvider = adapter
-		aiService = ai.NewService(aiStore, aiProvider, ai.ServiceOptions{
-			MaxDigestStories: cfg.AIMaxDigestStories,
-		})
-		chatStore := postgresstore.NewAIChatStore(pool)
-		aiChatService = aichat.NewService(chatStore, chatStreamingProvider{adapter: adapter}, aichat.ServiceOptions{
-			MaxConcurrent: cfg.AIChatMaxConcurrent,
-			Memory: aichat.MemoryOptions{
-				MaxInputTokens:     cfg.AIChatMaxInputTokens,
-				ProviderInputLimit: cfg.AIChatProviderInputLimit,
-			},
-			Publish: func(topic string) {
-				changeHub.Publish(events.LibraryChange{SourceID: topic})
-			},
-		})
+			HasAPIKey:       cfg.AIAPIKey != "",
+		},
+		Headers:             cfg.AIHeaders,
+		Timeout:             cfg.AITimeout,
+		MasterKeyConfigured: credentialCipher != nil,
+	})
+	if _, err := aiSettingsService.Reload(ctx); err != nil {
+		return fmt.Errorf("configure AI Provider: %w", err)
 	}
+	aiService := ai.NewService(aiStore, aiProvider, ai.ServiceOptions{
+		MaxDigestStories: cfg.AIMaxDigestStories,
+	})
+	chatStore := postgresstore.NewAIChatStore(pool)
+	aiChatService := aichat.NewService(chatStore, chatStreamingProvider{provider: aiProvider}, aichat.ServiceOptions{
+		MaxConcurrent: cfg.AIChatMaxConcurrent,
+		Memory: aichat.MemoryOptions{
+			MaxInputTokens:     cfg.AIChatMaxInputTokens,
+			ProviderInputLimit: cfg.AIChatProviderInputLimit,
+		},
+		Publish: func(topic string) {
+			changeHub.Publish(events.LibraryChange{SourceID: topic})
+		},
+	})
 	backend := httpserver.NewBackendWithEventsAndAI(
 		sourceStore,
 		acquisitionStore,
@@ -156,6 +155,7 @@ func runContext(ctx context.Context, cfg config.Config, ready ...chan<- struct{}
 		aiService,
 		ruleStore,
 	)
+	backend = httpserver.WithAISettings(backend, aiSettingsService)
 	backend = httpserver.WithAIChat(backend, aiChatService)
 	backend = httpserver.WithDocuments(backend, documentStore)
 
@@ -177,8 +177,12 @@ func runContext(ctx context.Context, cfg config.Config, ready ...chan<- struct{}
 			}
 		}()
 		if aiStore != nil && aiProvider != nil {
+			lease := cfg.AITimeout + 3*time.Minute
+			if lease < 5*time.Minute {
+				lease = 5 * time.Minute
+			}
 			aiProcessor := ai.NewProcessor(aiStore, aiProvider, ai.ProcessorOptions{
-				Lease:           cfg.AITimeout + time.Minute,
+				Lease:           lease,
 				MaxDigestTokens: cfg.AIMaxDigestOutputTokens,
 			})
 			aiRunner := worker.New(aiProcessor, owner+"-ai")
@@ -257,11 +261,11 @@ func signalReady(ready []chan<- struct{}) {
 // StorySummary and Digest jobs; streaming is a separate execution path that
 // leaves the non-streaming Generate behavior untouched.
 type chatStreamingProvider struct {
-	adapter *ai.OpenAICompatibleAdapter
+	provider *ai.DynamicProvider
 }
 
 func (p chatStreamingProvider) Metadata() aichat.ProviderMetadata {
-	meta := p.adapter.Metadata()
+	meta := p.provider.Metadata()
 	return aichat.ProviderMetadata{Name: meta.Name, Model: meta.Model}
 }
 
@@ -270,11 +274,14 @@ func (p chatStreamingProvider) Stream(
 	request aichat.StreamRequest,
 	emit func(string) error,
 ) (aichat.StreamResult, error) {
+	if !p.provider.Enabled() {
+		return aichat.StreamResult{}, aichat.ErrUnavailable
+	}
 	messages := make([]ai.Message, 0, len(request.Messages))
 	for _, message := range request.Messages {
 		messages = append(messages, ai.Message{Role: string(message.Role), Content: message.Content})
 	}
-	result, err := p.adapter.Stream(ctx, ai.GenerateRequest{Messages: messages}, emit)
+	result, err := p.provider.Stream(ctx, ai.GenerateRequest{Messages: messages}, emit)
 	if err != nil {
 		return aichat.StreamResult{}, err
 	}

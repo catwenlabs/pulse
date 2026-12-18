@@ -33,7 +33,9 @@ import { DocumentsPage } from './components/DocumentsPage'
 import { DocumentReaderPage } from './components/DocumentReaderPage'
 import { NotesHubPage } from './components/NotesHubPage'
 import { SelectionChatSurface } from './components/SelectionChatSurface'
+import { AIModelSettings } from './components/AIModelSettings'
 import { SelectionToolsSettings } from './components/SelectionToolsSettings'
+import { summaryProfileOptions } from './components/storySummary'
 import { StoryListItem, type StoryListItemChange } from './components/StoryListItem'
 import { isActiveStorySummary, isStoredStorySummary, StorySummaryCard } from './components/storySummary'
 import { Button, buttonVariants } from './components/ui/button'
@@ -51,7 +53,7 @@ import { toast } from 'sonner'
 import './styles.css'
 
 export type View = 'sources' | 'unread' | 'inbox' | 'starred' | 'later' | 'ai' | 'story' | 'settings' | 'ai-conversations' | 'tools' | 'documents' | 'notes' | 'document-reader'
-export type ToolKey = 'ai-conversations' | 'sources' | 'settings'
+export type ToolKey = 'ai-model' | 'ai-conversations' | 'sources' | 'settings'
 type SaveRequest = { url: string; title: string }
 type ReaderEntry = Entry & {
   display_title: string
@@ -610,8 +612,8 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
     }
   }
 
-  async function handleEdit(source: Source, name: string, locator: string) {
-    const updated = await api.updateSource(source.id, { name, locator })
+  async function handleEdit(source: Source, name: string, locator: string, summaryProfile: api.SummaryProfileID) {
+    const updated = await api.updateSource(source.id, { name, locator, summary_profile: summaryProfile })
     setSources((current) => current
       .map((item) => item.id === updated.id ? updated : item))
     setSourceToEdit(null)
@@ -935,6 +937,9 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
             <p className="m-0 text-sm font-semibold text-foreground md:text-base" id="tools-menu-label">设置</p>
           </div>
           <div className="mb-3 border-b border-border/70 pb-3">
+            <Button unstyled className={navItemClass(tool === 'ai-model', 'w-full justify-start')} aria-current={tool === 'ai-model' ? 'page' : undefined} onClick={() => setTool('ai-model')}>
+              <NavIcon name="ai" />AI 模型配置
+            </Button>
             <Button unstyled className={navItemClass(tool === 'ai-conversations', 'w-full justify-start')} aria-current={tool === 'ai-conversations' ? 'page' : undefined} onClick={() => setTool('ai-conversations')}>
               <NavIcon name="chat" />AI 对话
             </Button>
@@ -1083,6 +1088,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
         )}
         {isMobile && activeView === 'tools' && (
           <nav className="mx-auto mb-6 flex w-full max-w-[1280px] items-center gap-2 overflow-x-auto px-1 md:hidden" aria-label="工具导航">
+            <Button unstyled className={cn('min-h-10 shrink-0 rounded-full px-4 text-sm font-medium', tool === 'ai-model' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={tool === 'ai-model' ? 'page' : undefined} onClick={() => setTool('ai-model')}>AI 模型配置</Button>
             <Button unstyled className={cn('min-h-10 shrink-0 rounded-full px-4 text-sm font-medium', tool === 'ai-conversations' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={tool === 'ai-conversations' ? 'page' : undefined} onClick={() => setTool('ai-conversations')}>AI 对话</Button>
             <Button unstyled className={cn('min-h-10 shrink-0 rounded-full px-4 text-sm font-medium', tool === 'sources' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={tool === 'sources' ? 'page' : undefined} onClick={() => setTool('sources')}>管理信息源</Button>
             <Button unstyled className={cn('min-h-10 shrink-0 rounded-full px-4 text-sm font-medium', tool === 'settings' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent')} aria-current={tool === 'settings' ? 'page' : undefined} onClick={() => setTool('settings')}>划词工具设置</Button>
@@ -1196,7 +1202,13 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
           </>
         ) : activeView === 'tools' ? (
           <div className="mx-auto w-full max-w-[1280px]">
-            {tool === 'ai-conversations' ? <ConversationHistoryPage /> : <SelectionToolsSettings />}
+            {tool === 'ai-model' ? (
+              <AIModelSettings />
+            ) : tool === 'ai-conversations' ? (
+              <ConversationHistoryPage />
+            ) : (
+              <SelectionToolsSettings />
+            )}
           </div>
         ) : activeView === 'documents' ? (
           <DocumentsPage onOpenDocument={(id) => { void navigate({ to: '/documents/$documentID', params: { documentID: id } }) }} />
@@ -1254,7 +1266,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
         <EditSourceDialog
           source={sourceToEdit}
           onClose={() => setSourceToEdit(null)}
-          onSave={(name, locator) => handleEdit(sourceToEdit, name, locator)}
+          onSave={(name, locator, summaryProfile) => handleEdit(sourceToEdit, name, locator, summaryProfile)}
         />
       )}
       {sourceToOrganize && (
@@ -1529,10 +1541,11 @@ function EditSourceDialog({
 }: {
   source: Source
   onClose: () => void
-  onSave: (name: string, locator: string) => Promise<void>
+  onSave: (name: string, locator: string, summaryProfile: api.SummaryProfileID) => Promise<void>
 }) {
   const [name, setName] = useState(source.name)
   const [locator, setLocator] = useState(source.locator)
+  const [summaryProfile, setSummaryProfile] = useState<api.SummaryProfileID>(source.summary_profile || 'general')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const locatorLabel = source.kind === 'rss'
@@ -1548,7 +1561,7 @@ function EditSourceDialog({
     setSaving(true)
     setError('')
     try {
-      await onSave(name.trim(), locator.trim())
+      await onSave(name.trim(), locator.trim(), summaryProfile)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '更新信息源失败')
       setSaving(false)
@@ -1564,7 +1577,7 @@ function EditSourceDialog({
         <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">EDIT SOURCE</p>
         <DialogTitle>编辑信息源</DialogTitle>
         <DialogDescription className="mb-5 mt-2 text-sm leading-6 text-muted-foreground">
-          修改名称会立即更新文章列表中的来源显示。来源类型和高级配置保持不变。
+          修改名称会立即更新文章列表中的来源显示。可为信息源指定默认 AI 摘要分类模板，用于差异化摘要与每日追更均衡。
         </DialogDescription>
         <form className="grid gap-4" onSubmit={(event) => void submit(event)}>
           <label>
@@ -1579,6 +1592,19 @@ function EditSourceDialog({
               value={locator}
               onChange={(event) => setLocator(event.target.value)}
             />
+          </label>
+          <label>
+            <span>默认 AI 摘要分类</span>
+            <select
+              aria-label="默认 AI 摘要分类"
+              className="mt-1 h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+              value={summaryProfile}
+              onChange={(event) => setSummaryProfile(event.target.value as api.SummaryProfileID)}
+            >
+              {summaryProfileOptions.map((option) => (
+                <option key={option.id} value={option.id}>{option.label}</option>
+              ))}
+            </select>
           </label>
           {error && <p className="m-0 text-sm text-destructive" role="alert">{error}</p>}
           <div className="mt-2 flex justify-end gap-2">
