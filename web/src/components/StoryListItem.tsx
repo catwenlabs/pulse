@@ -341,7 +341,7 @@ export const StoryListItem = memo(function StoryListItem({
         onClick={() => (expanded ? close() : open())}
       >
         <span className={cn('size-1.5 rounded-full bg-primary', row.read && 'border border-muted-foreground bg-transparent')} aria-hidden="true" />
-        <span className="truncate text-sm font-medium text-[#66717d] max-md:hidden">
+        <span className="truncate text-sm font-medium text-muted-foreground max-md:hidden">
           {row.label && <span className="ai-reference-label">{row.label} </span>}
           <HighlightText text={row.sourceLabel} query={row.highlightQuery ?? ''} />
         </span>
@@ -354,7 +354,7 @@ export const StoryListItem = memo(function StoryListItem({
       {expanded && (
         <div
           data-entry-detail={rowId}
-          className="min-h-full border-t border-[#e8e9eb] bg-card px-[clamp(24px,8vw,120px)] pb-16 max-md:px-5 max-md:pb-10 max-md:pt-0"
+          className="min-h-full border-t border-border bg-card px-4 pb-10 pt-0 md:px-[clamp(24px,8vw,120px)] md:pb-16 md:pt-5"
           ref={(element) => {
             if (!element || !pendingScroll.current) return
             pendingScroll.current = false
@@ -387,7 +387,7 @@ export const StoryListItem = memo(function StoryListItem({
                 {activeEntry.display_title && activeEntry.source_title && activeEntry.display_title !== activeEntry.source_title && (
                   <p className="-mt-2 mb-4 text-sm text-muted-foreground">来源标题：{activeEntry.source_title}</p>
                 )}
-                <div className="mb-5 flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-[#eeeae2] text-sm text-muted-foreground max-md:mb-3">
+                <div className="mb-3 flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-border text-sm text-muted-foreground md:mb-5">
                   <span className="min-w-0 truncate">{activeEntry.author || sourceNames[activeEntry.source_id] || activeEntry.source_title || '未知来源'}</span>
                   <div className="flex min-w-0 shrink-0 items-center gap-1">
                     <Button

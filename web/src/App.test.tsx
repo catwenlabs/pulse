@@ -870,7 +870,7 @@ describe('App', () => {
     expect(screen.getByText('Article body')).toBeInTheDocument()
     const detail = document.querySelector<HTMLElement>('[data-entry-detail="entry-1"]')!
     expect(detail).toHaveClass('min-h-full')
-    expect(detail).toHaveClass('max-md:pt-0')
+    expect(detail).toHaveClass('pt-0')
     expect(detail.closest('[aria-label="文章列表"]')?.parentElement).toHaveClass('h-full')
     expect(detail.closest('[aria-label="文章列表"]')?.parentElement).not.toHaveClass('max-md:h-auto')
     expect(screen.getByRole('button', { name: '关闭文章' })).toBeInTheDocument()

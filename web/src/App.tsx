@@ -12,6 +12,8 @@ import {
   MailOpen,
   Menu,
   MessageSquareText,
+  Monitor,
+  Moon,
   MoreHorizontal,
   Plus,
   RefreshCw,
@@ -20,6 +22,7 @@ import {
   Settings,
   Star,
   Sparkles,
+  Sun,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -47,6 +50,7 @@ import { Select } from './components/ui/select'
 import { Textarea } from './components/ui/textarea'
 import { Toaster } from './components/ui/sonner'
 import { compactTime, HighlightText, scrollWithin } from './lib/readerFormat'
+import { themeLabel, useTheme, type ThemePreference } from './lib/theme'
 import { cn } from './lib/utils'
 import { createQueryClient, queryKeys } from './query'
 import { useLibraryRealtime, type LibraryRealtimeSignal, type RealtimeConnectionState } from './realtime'
@@ -124,6 +128,37 @@ function readerStoryFromSourceEntry(item: api.SourceEntry): ReaderStory {
   }
 }
 
+function ThemeIcon({ preference, className }: { preference: ThemePreference; className?: string }) {
+  if (preference === 'light') return <Sun className={className} aria-hidden="true" />
+  if (preference === 'dark') return <Moon className={className} aria-hidden="true" />
+  return <Monitor className={className} aria-hidden="true" />
+}
+
+function ThemeToggleButton({
+  preference,
+  onCycle,
+  className,
+}: {
+  preference: ThemePreference
+  onCycle: () => void
+  className?: string
+}) {
+  return (
+    <Button
+      unstyled
+      className={cn(
+        'grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:outline-none',
+        className,
+      )}
+      aria-label={`切换主题（当前：${themeLabel(preference)}）`}
+      title={`外观：${themeLabel(preference)}（点击切换）`}
+      onClick={onCycle}
+    >
+      <ThemeIcon preference={preference} className="size-[18px]" />
+    </Button>
+  )
+}
+
 function navItemClass(active: boolean, className?: string) {
   return cn(
     'flex min-h-10 cursor-pointer items-center gap-3 rounded-lg px-3 text-sm font-medium leading-5 text-muted-foreground no-underline transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
@@ -165,7 +200,7 @@ function RailPanel({ labelledBy, children }: { labelledBy?: string; children: Re
   return (
     <section
       aria-labelledby={labelledBy}
-      className="mt-6 flex min-h-0 flex-1 flex-col overflow-hidden px-2 max-md:order-2 max-md:mt-0 md:col-start-2 md:row-span-3 md:row-start-1 md:mt-0 md:border-l md:bg-[#f2f0e9] md:px-3 md:py-5"
+      className="mt-6 flex min-h-0 flex-1 flex-col overflow-hidden px-2 max-md:order-2 max-md:mt-0 md:col-start-2 md:row-span-3 md:row-start-1 md:mt-0 md:border-l md:bg-panel md:px-3 md:py-5"
     >
       {children}
     </section>
@@ -189,6 +224,7 @@ function StreamShell({
   mobileMenuButtonRef,
   mobileNavigationOpen,
   onOpenMobileNavigation,
+  themeToggle,
   children,
 }: {
   title: string
@@ -202,12 +238,13 @@ function StreamShell({
   mobileMenuButtonRef: { current: HTMLButtonElement | null }
   mobileNavigationOpen: boolean
   onOpenMobileNavigation: () => void
+  themeToggle?: ReactNode
   children: ReactNode
 }) {
   return (
     <div className="relative grid h-full min-h-0 w-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
       <header className={cn(
-        'z-[3] flex min-h-16 items-center justify-between gap-6 border-b bg-card/95 px-5 py-2 shadow-[0_1px_3px_rgba(42,48,58,.04)]',
+        'z-[3] flex min-h-16 items-center justify-between gap-6 border-b border-border bg-card/92 px-5 py-2 backdrop-blur-xl shadow-[var(--shadow-bar)]',
         mobile && 'max-md:grid max-md:grid-cols-[40px_minmax(0,1fr)_auto] max-md:gap-1.5 max-md:min-h-[calc(52px+env(safe-area-inset-top))] max-md:px-3.5 max-md:pt-[env(safe-area-inset-top)]',
       )}>
         {mobile && (
@@ -235,6 +272,7 @@ function StreamShell({
           mobile && 'max-md:col-start-3 max-md:w-auto max-md:gap-0.5',
         )}>
           {actions}
+          {themeToggle}
         </div>
       </header>
       {banners}
@@ -328,6 +366,7 @@ export function App() {
 export function AppContent({ view, sourceID: selectedSourceID, storyID = '', documentID = '' }: { view: View; sourceID: string; storyID?: string; documentID?: string }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const theme = useTheme()
   const { requestMobileMenuFocus, consumeMobileMenuFocus } = useContext(NavigationFocusContext)
   const { connectionState, signal } = useLibraryRealtime(queryClient)
   const sourcesQuery = useQuery({
@@ -812,7 +851,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
         else closeMobileNavigation()
       }}
     >
-    <Toaster />
+    <Toaster theme={theme.resolved} />
     <div className={cn(
       'grid h-dvh min-h-0 overflow-hidden max-md:block max-md:w-full',
       showMiddlePanel ? 'grid-cols-[288px_minmax(0,1fr)]' : 'grid-cols-[72px_minmax(0,1fr)]',
@@ -846,7 +885,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
           </Link>
           <div className="flex items-center gap-1.5">
             {isMobile && (
-              <Button unstyled className="group grid size-11 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-white" aria-label="添加信息源" onClick={() => {
+              <Button unstyled className="group grid size-11 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-primary-foreground" aria-label="添加信息源" onClick={() => {
                 closeMobileNavigation(false)
                 setShowCreate(true)
               }}>
@@ -858,12 +897,12 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
             )}
             {isMobile && (
               <Button unstyled
-                className="group hidden size-11 cursor-pointer place-items-center rounded-lg border-0 bg-transparent p-0 text-[#66635b] max-md:grid"
+                className="group hidden size-11 cursor-pointer place-items-center rounded-lg border-0 bg-transparent p-0 text-sidebar-foreground max-md:grid"
                 ref={mobileDrawerCloseRef}
                 aria-label="关闭导航"
                 onClick={() => closeMobileNavigation()}
               >
-                <span className="grid size-7 place-items-center rounded-md bg-white/50 transition-colors group-hover:bg-white/80">
+                <span className="grid size-7 place-items-center rounded-md bg-card/70 transition-colors group-hover:bg-card">
                   <X className="size-3.5" aria-hidden="true" />
                 </span>
               </Button>
@@ -1009,7 +1048,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
 
         {isMobile ? (
           <div className={cn(
-            'order-3 grid gap-2 border-t border-[#d8d4ca] px-2.5 pt-2.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] text-xs text-muted-foreground',
+            'order-3 grid gap-2 border-t border-border px-2.5 pt-2.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] text-xs text-muted-foreground',
             !showSourceTree && 'max-md:mt-auto',
           )}>
             <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="快捷入口">
@@ -1051,7 +1090,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
                 <span>添加</span>
               </Button>
             </nav>
-            <div className="m-0 grid gap-2 border-t border-[#d8d4ca] px-2 pb-4 pt-2 text-xs leading-5 text-muted-foreground md:col-start-1 md:row-start-3">
+            <div className="m-0 grid gap-2 border-t border-border px-2 pb-4 pt-2 text-xs leading-5 text-muted-foreground md:col-start-1 md:row-start-3">
               <IconNavTooltip label="收藏">
                 <Link className={iconNavItemClass(activeView === 'starred')} to="/starred" aria-label="收藏" onClick={reopenReaderStream}><NavIcon name="star" /></Link>
               </IconNavTooltip>
@@ -1063,6 +1102,11 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
               </IconNavTooltip>
               <IconNavTooltip label="阅读笔记">
                 <Link className={iconNavItemClass(activeView === 'notes')} to="/notes" aria-label="阅读笔记" onClick={() => closeMobileNavigation()}><NavIcon name="quote" /></Link>
+              </IconNavTooltip>
+              <IconNavTooltip label={`外观：${themeLabel(theme.preference)}`}>
+                <Button unstyled className={iconNavItemClass(false)} aria-label={`切换主题（当前：${themeLabel(theme.preference)}）`} onClick={theme.cycleTheme}>
+                  <ThemeIcon preference={theme.preference} className="size-4 shrink-0" />
+                </Button>
               </IconNavTooltip>
               <IconNavTooltip label="设置">
                 <Button unstyled className={iconNavItemClass(isToolsView)} aria-label="设置" onClick={() => void navigate({ to: '/settings' })}>
@@ -1105,7 +1149,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
         inert={isMobile && mobileNavigationOpen ? true : undefined}
       >
         {isMobile && !isReaderView && (
-          <header className="max-md:sticky max-md:top-0 max-md:z-[7] max-md:grid max-md:min-h-[calc(52px+env(safe-area-inset-top))] max-md:grid-cols-[40px_minmax(0,1fr)] max-md:items-center max-md:gap-1.5 max-md:border-b max-md:bg-card/95 max-md:px-3.5 max-md:py-2 max-md:pt-[env(safe-area-inset-top)] max-md:shadow-[0_1px_3px_rgba(42,48,58,.04)] max-md:backdrop-blur-xl">
+          <header className="max-md:sticky max-md:top-0 max-md:z-[7] max-md:grid max-md:min-h-[calc(52px+env(safe-area-inset-top))] max-md:grid-cols-[40px_minmax(0,1fr)_auto] max-md:items-center max-md:gap-1.5 max-md:border-b max-md:border-border max-md:bg-card/92 max-md:px-3.5 max-md:py-2 max-md:pt-[env(safe-area-inset-top)] max-md:shadow-[var(--shadow-bar)] max-md:backdrop-blur-xl">
             <Button unstyled
               className="grid size-10 cursor-pointer content-center place-items-center rounded-lg border-0 bg-transparent px-[9px] text-foreground hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
               ref={mobileMenuButtonRef}
@@ -1117,6 +1161,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
               <Menu className="size-5" aria-hidden="true" />
             </Button>
             <h1 className="m-0 truncate text-[15px] font-[650] leading-[1.1] text-foreground">{mobileTitle}</h1>
+            <ThemeToggleButton preference={theme.preference} onCycle={theme.cycleTheme} />
           </header>
         )}
         {isMobile && isToolsView && (
@@ -1154,16 +1199,16 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
             <Button variant="ghost" size="icon" aria-label="重新载入" onClick={() => void load()}><RefreshCw className="size-4" aria-hidden="true" /></Button>
           </div>
 
-          {loading && <div className="grid min-h-[250px] place-items-center gap-[7px] text-center text-[13px] text-[#8b887f]">正在同步信息源…</div>}
+          {loading && <div className="grid min-h-[250px] place-items-center gap-[7px] text-center text-[13px] text-muted-foreground">正在同步信息源…</div>}
           {!loading && loadError && (
-            <div className="grid min-h-[250px] place-items-center gap-[7px] text-center text-[13px] text-[#8b887f] text-destructive">
+            <div className="grid min-h-[250px] place-items-center gap-[7px] text-center text-[13px] text-destructive">
               <strong>暂时无法加载</strong>
               <span>{loadError}</span>
               <Button unstyled className="cursor-pointer border-0 bg-transparent text-primary-hover underline" onClick={() => void load()}>重试</Button>
             </div>
           )}
           {!loading && !loadError && sources.length === 0 && (
-            <div className="grid min-h-[250px] place-items-center gap-[7px] text-center text-[13px] text-[#8b887f]">
+            <div className="grid min-h-[250px] place-items-center gap-[7px] text-center text-[13px] text-muted-foreground">
               <strong>还没有信息源</strong>
               <span>添加一个 RSS Feed，开始构建你的阅读中枢。</span>
             </div>
@@ -1290,6 +1335,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
             realtimeSignal={signal}
             realtimeConnectionState={connectionState}
             scrollToTopToken={readerScrollToken}
+            themeToggle={<ThemeToggleButton preference={theme.preference} onCycle={theme.cycleTheme} />}
           />
         )}
       </main>
@@ -1297,7 +1343,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
       {isMobile && (
         <nav
           aria-label="底部导航"
-          className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+          className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-border bg-card/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
         >
           <Button
             unstyled
@@ -1308,7 +1354,9 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
             aria-current={(activeView === 'unread' || activeView === 'inbox') ? 'page' : undefined}
             onClick={() => showStream('unread')}
           >
-            <NavIcon name="unread" />
+            <span className={cn('grid h-6 w-11 place-items-center rounded-full transition-colors', (activeView === 'unread' || activeView === 'inbox') && 'bg-primary/14')}>
+              <NavIcon name="unread" />
+            </span>
             <span>未读</span>
           </Button>
           <Button
@@ -1323,7 +1371,9 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
               closeMobileNavigation()
             }}
           >
-            <NavIcon name="ai" />
+            <span className={cn('grid h-6 w-11 place-items-center rounded-full transition-colors', activeView === 'ai' && 'bg-primary/14')}>
+              <NavIcon name="ai" />
+            </span>
             <span>AI 追更</span>
           </Button>
           <Button
@@ -1335,7 +1385,9 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
             aria-current={activeView === 'starred' ? 'page' : undefined}
             onClick={() => showStream('starred')}
           >
-            <NavIcon name="star" />
+            <span className={cn('grid h-6 w-11 place-items-center rounded-full transition-colors', activeView === 'starred' && 'bg-primary/14')}>
+              <NavIcon name="star" />
+            </span>
             <span>收藏</span>
           </Button>
           <Button
@@ -1350,7 +1402,9 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
               closeMobileNavigation()
             }}
           >
-            <NavIcon name="book" />
+            <span className={cn('grid h-6 w-11 place-items-center rounded-full transition-colors', (activeView === 'documents' || activeView === 'document-reader') && 'bg-primary/14')}>
+              <NavIcon name="book" />
+            </span>
             <span>文档库</span>
           </Button>
           <Button
@@ -1365,7 +1419,9 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
               closeMobileNavigation()
             }}
           >
-            <NavIcon name="settings" />
+            <span className={cn('grid h-6 w-11 place-items-center rounded-full transition-colors', isToolsView && 'bg-primary/14')}>
+              <NavIcon name="settings" />
+            </span>
             <span>设置</span>
           </Button>
         </nav>
@@ -1516,7 +1572,7 @@ function SavePage({
   }
 
   return (
-    <main className="grid min-h-dvh w-full place-items-center overflow-y-auto bg-[radial-gradient(circle_at_top,#fff_0,#f3f1eb_58%)] p-6 max-md:place-items-start max-md:p-3">
+    <main className="grid min-h-dvh w-full place-items-center overflow-y-auto bg-background p-6 max-md:place-items-start max-md:p-3">
       <section className="w-[min(520px,100%)] rounded-2xl border border-input bg-card p-9 shadow-[0_22px_70px_rgba(48,43,34,.12)] max-md:min-h-[calc(100dvh-24px)] max-md:rounded-xl max-md:p-5" aria-labelledby="save-page-title">
         <div className="mb-8 flex items-center gap-3 font-serif text-2xl font-semibold max-md:mb-6"><span className="grid size-10 place-items-center rounded-[12px_12px_12px_4px] bg-primary font-sans text-lg font-bold text-white" aria-hidden="true">P</span>Pulse</div>
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">READ LATER</p>
@@ -1553,13 +1609,13 @@ function SavePage({
           {loading && <p className="m-0 text-xs text-muted-foreground">正在加载 Manual Source…</p>}
           {!loading && loadError && <p className="m-0 text-xs" role="alert">{loadError}</p>}
           {!loading && !loadError && manualSources.length === 0 && (
-            <div className="grid gap-1 rounded-lg bg-[#f1ede5] p-[13px] text-xs leading-normal text-[#6d6257]">
+            <div className="grid gap-1 rounded-lg bg-muted p-[13px] text-xs leading-normal text-muted-foreground">
               <strong>还没有 Manual Source</strong>
               <span>Pulse 会在你确认后创建“网页收藏”，不会创建隐藏 Source。</span>
             </div>
           )}
           {error && <p className="m-0 text-xs" role="alert">{error}</p>}
-          {success && <p className="m-0 rounded-lg bg-[#e3efe5] px-[13px] py-[11px] text-xs text-[#345d40]" role="status">{success}</p>}
+          {success && <p className="m-0 rounded-lg bg-success/15 px-[13px] py-[11px] text-xs text-success" role="status">{success}</p>}
           <div className="mt-[7px] flex justify-end gap-[9px] max-md:flex-wrap">
             <Button variant="secondary" type="button" onClick={onClose}>关闭</Button>
             {manualSources.length > 0 ? (
@@ -1897,7 +1953,7 @@ function DeleteSourceDialog({
         <DialogDescription className="mb-[25px] mt-[9px] text-[13px] leading-normal text-muted-foreground">
           “{source.name}”将停止抓取并从订阅列表中移除。
         </DialogDescription>
-        <p className="-mt-2.5 mb-6 rounded-lg bg-[#f1ede5] px-[13px] py-3 text-xs leading-relaxed text-[#6d6257]">已经抓取的文章、收藏和笔记都会保留。</p>
+        <p className="-mt-2.5 mb-6 rounded-lg bg-muted px-[13px] py-3 text-xs leading-relaxed text-muted-foreground">已经抓取的文章、收藏和笔记都会保留。</p>
         <div className="mt-[7px] flex justify-end gap-[9px] max-md:flex-wrap">
           <Button variant="secondary" disabled={deleting} onClick={onCancel} autoFocus>取消删除</Button>
           <Button
@@ -1933,6 +1989,7 @@ function Reader({
   realtimeSignal,
   realtimeConnectionState,
   scrollToTopToken = 0,
+  themeToggle,
 }: {
   view: Exclude<View, 'sources' | 'ai' | 'story' | 'settings' | 'ai-model' | 'ai-profiles' | 'ai-conversations' | 'bookmarklet'>
   sourceID: string
@@ -1946,6 +2003,7 @@ function Reader({
   realtimeSignal: LibraryRealtimeSignal | null
   realtimeConnectionState: RealtimeConnectionState
   scrollToTopToken?: number
+  themeToggle?: ReactNode
 }) {
   const navigate = useNavigate()
   const [entries, setEntries] = useState<ReaderEntry[]>([])
@@ -2265,6 +2323,7 @@ function Reader({
       mobileMenuButtonRef={mobileMenuButtonRef}
       mobileNavigationOpen={mobileNavigationOpen}
       onOpenMobileNavigation={onOpenMobileNavigation}
+      themeToggle={themeToggle}
       actions={<>
           <Button
             variant="secondary"
@@ -2348,7 +2407,7 @@ function Reader({
           </div>
         )}
       </>}
-      floating={readerNotice ? <div className="absolute right-4 top-[72px] z-[5] rounded-lg border border-[#dce1e5] bg-white/95 px-3 py-2 text-sm text-[#55606b] shadow-[0_8px_24px_rgba(45,51,60,.1)]" role="status">{readerNotice}</div> : undefined}
+      floating={readerNotice ? <div className="absolute right-4 top-[72px] z-[5] rounded-lg border border-border bg-popover/95 px-3 py-2 text-sm text-foreground shadow-lg" role="status">{readerNotice}</div> : undefined}
       contentRef={entryStreamElement}
     >
           {loading && <p className="p-8 text-center text-sm text-muted-foreground">正在加载文章…</p>}
@@ -2528,7 +2587,7 @@ function CreateSourceDialog({
         <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">NEW SOURCE</p>
         <DialogTitle>添加信息源</DialogTitle>
         {mode === 'single' && (
-          <div className="mt-3.5 flex gap-2 text-[10px] font-bold text-[#99958b]" aria-label="配置步骤">
+          <div className="mt-3.5 flex gap-2 text-[10px] font-bold text-muted-foreground" aria-label="配置步骤">
             <span className={cn('rounded-full bg-muted px-2.5 py-1 text-muted-foreground', !preview && 'bg-primary text-primary-foreground', preview && 'bg-emerald-100 text-emerald-700')}>1 配置</span>
             <span className={cn('rounded-full bg-muted px-2.5 py-1 text-muted-foreground', preview && 'bg-primary text-primary-foreground')}>2 预览并保存</span>
           </div>
@@ -2618,7 +2677,7 @@ function CreateSourceDialog({
             />
           </label>
           {kind === 'json-api' && (
-            <div className="grid gap-3.5 rounded-[9px] border border-[#e0dcd3] bg-[#f6f3ed] p-[15px]">
+            <div className="grid gap-3.5 rounded-[9px] border border-border bg-muted/50 p-[15px]">
               <label>
                 <span>列表路径</span>
                 <Input required value={itemsPath} onChange={(event) => setItemsPath(event.target.value)} placeholder="data.items" />
@@ -2670,7 +2729,7 @@ function CreateSourceDialog({
             </div>
           )}
           {kind === 'html' && (
-            <div className="grid gap-3.5 rounded-[9px] border border-[#e0dcd3] bg-[#f6f3ed] p-[15px]">
+            <div className="grid gap-3.5 rounded-[9px] border border-border bg-muted/50 p-[15px]">
               <label>
                 <span>页面模式</span>
                 <Select value={htmlMode} onChange={(event) => setHTMLMode(event.target.value)}>
@@ -2718,13 +2777,13 @@ function CreateSourceDialog({
           )}
           {error && <p className="m-0 text-xs" role="alert">{error}</p>}
           {preview && (
-            <div className="overflow-hidden rounded-[9px] border border-input bg-[#f7f5ef]">
-              <div className="flex justify-between border-b border-[#dfdcd3] px-3 py-[11px] text-[11px] text-success">
+            <div className="overflow-hidden rounded-[9px] border border-input bg-muted/40">
+              <div className="flex justify-between border-b border-border px-3 py-[11px] text-[11px] text-success">
                 <strong>连接成功</strong>
                 <span>发现 {preview.candidates.length} 条预览内容</span>
               </div>
               {kind === 'html' && (
-                <div className="bg-accent px-3 py-[7px] text-[9px] font-bold tracking-[.08em] text-[#8d887e]">
+                <div className="bg-accent px-3 py-[7px] text-[9px] font-bold tracking-[.08em] text-muted-foreground">
                   选择器提取预览
                 </div>
               )}

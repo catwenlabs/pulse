@@ -6,6 +6,20 @@
     <meta name="theme-color" content="#f4f1ea" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Pulse</title>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('pulse.theme') || 'system';
+          var isDark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          root.dataset.theme = pref;
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#171614' : '#f4f1ea');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
