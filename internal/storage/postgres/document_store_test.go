@@ -57,7 +57,8 @@ func TestDocumentStoreRoundTrip(t *testing.T) {
 		t.Errorf("Get(missing) error = %v, want document.ErrNotFound", err)
 	}
 
-	progress := document.Progress{ChapterIndex: 0, ScrollRatio: 0.42}
+	offset := 42
+	progress := document.Progress{ChapterIndex: 0, ScrollRatio: 0.42, TextOffset: &offset}
 	if err := store.SaveProgress(ctx, saved.ID, progress); err != nil {
 		t.Fatalf("SaveProgress() error = %v", err)
 	}
@@ -68,7 +69,10 @@ func TestDocumentStoreRoundTrip(t *testing.T) {
 	if resumed.Progress == nil {
 		t.Fatalf("Get() Progress = nil, want saved progress")
 	}
-	if *resumed.Progress != progress {
+	if resumed.Progress.ChapterIndex != progress.ChapterIndex ||
+		resumed.Progress.ScrollRatio != progress.ScrollRatio ||
+		resumed.Progress.TextOffset == nil ||
+		*resumed.Progress.TextOffset != offset {
 		t.Errorf("Get() Progress = %+v, want %+v", *resumed.Progress, progress)
 	}
 

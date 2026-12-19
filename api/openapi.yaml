@@ -2764,6 +2764,12 @@ components:
           type: number
           minimum: 0
           maximum: 1
+        text_offset:
+          type: integer
+          minimum: 0
+          description: >
+            Optional 0-based UTF-16 character offset within the chapter's
+            rendered text, used for reflow-safe cross-device restoration.
     DocumentNoteInput:
       type: object
       required: [chapter_index, highlight]

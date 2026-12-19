@@ -981,6 +981,7 @@ export interface DocumentChapter {
 export interface DocumentProgress {
   chapter_index: number
   scroll_ratio: number
+  text_offset?: number
 }
 
 export interface Document {
@@ -1054,11 +1055,16 @@ export function deleteDocument(id: string): Promise<void> {
   return request<void>(`/api/v1/documents/${id}`, { method: 'DELETE' })
 }
 
-export function saveDocumentProgress(id: string, progress: DocumentProgress): Promise<void> {
+export function saveDocumentProgress(
+  id: string,
+  progress: DocumentProgress,
+  options?: { keepalive?: boolean },
+): Promise<void> {
   return request<void>(`/api/v1/documents/${id}/progress`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(progress),
+    ...(options?.keepalive ? { keepalive: true } : {}),
   })
 }
 

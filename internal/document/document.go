@@ -67,11 +67,13 @@ type ImportRequest struct {
 	Content  []byte
 }
 
-// Progress records where reading stopped: the chapter plus the scrolled
-// fraction within it (0 <= ScrollRatio <= 1).
+// Progress records where reading stopped: the chapter, the scrolled fraction
+// within it (0 <= ScrollRatio <= 1), and an optional character offset within
+// the chapter's rendered text for reflow-safe cross-device restoration.
 type Progress struct {
 	ChapterIndex int     `json:"chapter_index"`
 	ScrollRatio  float64 `json:"scroll_ratio"`
+	TextOffset   *int    `json:"text_offset,omitempty"`
 }
 
 // Validate checks the progress bounds.
@@ -81,6 +83,9 @@ func (progress Progress) Validate() error {
 	}
 	if progress.ScrollRatio < 0 || progress.ScrollRatio > 1 {
 		return &ValidationError{Field: "scroll_ratio", Message: "must be between 0 and 1"}
+	}
+	if progress.TextOffset != nil && *progress.TextOffset < 0 {
+		return &ValidationError{Field: "text_offset", Message: "must not be negative"}
 	}
 	return nil
 }

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
-import { createDocumentNote, deleteDocumentNote, getDocument, listDocumentNotes, saveDocumentProgress, updateDocumentNote, type Document, type DocumentNote } from '../api'
+import { createDocumentNote, deleteDocumentNote, getDocument, listDocumentNotes, saveDocumentProgress, updateDocumentNote, type Document, type DocumentNote, type DocumentProgress } from '../api'
 import { highlightContentHtml, normalizePassage, type HighlightPassage } from '../lib/documentHighlights'
+import { measureTextOffsetAtY, measureTopForTextOffset } from '../lib/documentProgress'
 import { resolveDocumentAssets } from './documentAssets'
 import { SelectionChatSurface } from './SelectionChatSurface'
 import { ReaderToolbar, type ReaderToolView } from './readerToolbar'
@@ -12,6 +13,10 @@ const PROGRESS_SAVE_DELAY_MS = 1200
 // Progress is recorded from an anchor line this many pixels below the
 // scrollport top — roughly the first line of readable text.
 const READING_ANCHOR_OFFSET_PX = 80
+
+function progressKey(progress: DocumentProgress): string {
+  return `${progress.chapter_index}:${progress.text_offset ?? ''}:${progress.scroll_ratio.toFixed(3)}`
+}
 
 interface DocumentReaderPageProps {
   documentID: string
@@ -150,6 +155,7 @@ function ReaderBody({
   const restoredRef = useRef(false)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastSavedRef = useRef('')
+  const dirtyRef = useRef(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const toolOpenOnPointerDownRef = useRef(false)
   const typographyControls = useReaderTypography()
@@ -188,15 +194,23 @@ function ReaderBody({
     setTool(null)
   }, [scrollToChapter])
 
-  // scrollToProgress places the anchor line at the exact point currentProgress
-  // records from: the section top plus the saved fraction of its height.
-  const scrollToProgress = useCallback((chapterIndex: number, scrollRatio: number) => {
+  // scrollToProgress places the anchor line at the saved character offset when
+  // available and measurable, falling back to the saved chapter scroll_ratio.
+  const scrollToProgress = useCallback((progress: DocumentProgress) => {
     const container = containerRef.current
-    const section = sectionRefs.current.get(chapterIndex)
+    const section = sectionRefs.current.get(progress.chapter_index)
     if (!container || !section) return
-    const sectionRect = section.getBoundingClientRect()
     const anchorY = container.getBoundingClientRect().top + READING_ANCHOR_OFFSET_PX
-    container.scrollTop += sectionRect.top + scrollRatio * sectionRect.height - anchorY
+    if (progress.text_offset !== undefined) {
+      const content = section.querySelector<HTMLElement>('.document-content')
+      const targetTop = content ? measureTopForTextOffset(content, progress.text_offset) : undefined
+      if (targetTop !== undefined) {
+        container.scrollTop += targetTop - anchorY
+        return
+      }
+    }
+    const sectionRect = section.getBoundingClientRect()
+    container.scrollTop += sectionRect.top + progress.scroll_ratio * sectionRect.height - anchorY
   }, [])
 
   // Restore the saved position once on mount.
@@ -204,38 +218,46 @@ function ReaderBody({
     if (restoredRef.current) return
     restoredRef.current = true
     if (doc.progress) {
-      scrollToProgress(doc.progress.chapter_index, doc.progress.scroll_ratio)
+      lastSavedRef.current = progressKey(doc.progress)
+      scrollToProgress(doc.progress)
     }
   }, [doc.progress, scrollToProgress])
 
-  const currentProgress = useCallback(() => {
+  const currentProgress = useCallback((): DocumentProgress => {
     const container = containerRef.current
     if (!container) return { chapter_index: 0, scroll_ratio: 0 }
     const sections = [...sectionRefs.current.entries()].sort((left, right) => left[0] - right[0])
     const anchorY = container.getBoundingClientRect().top + READING_ANCHOR_OFFSET_PX
     let chapter = 0
     let ratio = 0
+    let activeSection: HTMLElement | null = null
     for (const [index, section] of sections) {
       const rect = section.getBoundingClientRect()
       if (rect.top <= anchorY) {
         chapter = index
         ratio = Math.min(Math.max((anchorY - rect.top) / Math.max(rect.height, 1), 0), 1)
+        activeSection = section
       }
     }
-    return { chapter_index: chapter, scroll_ratio: ratio }
+    const content = activeSection?.querySelector<HTMLElement>('.document-content')
+    const textOffset = content ? measureTextOffsetAtY(content, anchorY) : undefined
+    return textOffset !== undefined
+      ? { chapter_index: chapter, scroll_ratio: ratio, text_offset: textOffset }
+      : { chapter_index: chapter, scroll_ratio: ratio }
   }, [])
 
-  const saveProgressNow = useCallback(() => {
+  const saveProgressNow = useCallback((options?: { keepalive?: boolean }) => {
     if (!containerRef.current) return
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current)
       saveTimerRef.current = null
     }
+    dirtyRef.current = false
     const progress = currentProgress()
-    const key = `${progress.chapter_index}:${progress.scroll_ratio.toFixed(3)}`
+    const key = progressKey(progress)
     if (key === lastSavedRef.current) return
     lastSavedRef.current = key
-    void saveDocumentProgress(doc.id, progress).catch(() => undefined)
+    void saveDocumentProgress(doc.id, progress, options).catch(() => undefined)
   }, [currentProgress, doc.id])
 
   const scheduleSave = useCallback(() => {
@@ -249,15 +271,26 @@ function ReaderBody({
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
-    const onScroll = () => scheduleSave()
-    // pagehide flushes the latest position when the tab closes or navigates
-    // away inside the save debounce window.
-    const onPageHide = () => saveProgressNow()
+    const onScroll = () => {
+      dirtyRef.current = true
+      scheduleSave()
+    }
+    // pagehide and visibilitychange(hidden) flush the latest position with
+    // keepalive so mobile backgrounding or tab closing does not drop it.
+    const flushOnLeave = () => {
+      if (dirtyRef.current) saveProgressNow({ keepalive: true })
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushOnLeave()
+    }
     container.addEventListener('scroll', onScroll)
-    window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('pagehide', flushOnLeave)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       container.removeEventListener('scroll', onScroll)
-      window.removeEventListener('pagehide', onPageHide)
+      window.removeEventListener('pagehide', flushOnLeave)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      if (dirtyRef.current) saveProgressNow({ keepalive: true })
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current)
         saveTimerRef.current = null

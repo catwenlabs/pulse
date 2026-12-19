@@ -1581,11 +1581,14 @@ func TestSaveDocumentProgress(t *testing.T) {
 		if progress.ChapterIndex != 3 || progress.ScrollRatio != 0.42 {
 			t.Errorf("progress = %+v, want chapter 3 at 0.42", progress)
 		}
+		if progress.TextOffset == nil || *progress.TextOffset != 128 {
+			t.Errorf("progress.TextOffset = %v, want 128", progress.TextOffset)
+		}
 		return nil
 	}
 
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/documents/doc-1/progress",
-		bytes.NewBufferString(`{"chapter_index":3,"scroll_ratio":0.42}`))
+		bytes.NewBufferString(`{"chapter_index":3,"scroll_ratio":0.42,"text_offset":128}`))
 	req.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 
@@ -1605,6 +1608,25 @@ func TestSaveDocumentProgressRejectsOutOfRangeRatio(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/documents/doc-1/progress",
 		bytes.NewBufferString(`{"chapter_index":0,"scroll_ratio":1.5}`))
+	req.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+
+	NewHandler(backend).ServeHTTP(response, req)
+
+	if response.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, body = %s, want 422", response.Code, response.Body.String())
+	}
+}
+
+func TestSaveDocumentProgressRejectsNegativeTextOffset(t *testing.T) {
+	backend := completeFakeBackend()
+	backend.saveProgress = func(context.Context, document.ID, document.Progress) error {
+		t.Fatal("saveProgress must not run for an invalid payload")
+		return nil
+	}
+
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/documents/doc-1/progress",
+		bytes.NewBufferString(`{"chapter_index":0,"scroll_ratio":0.2,"text_offset":-1}`))
 	req.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 

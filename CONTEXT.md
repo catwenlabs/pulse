@@ -34,7 +34,7 @@ _Avoid_: Item、Post、Article
 _Avoid_: Duplicate Entry、Merged Entry、Topic
 
 **Document**:
-用户导入的长篇阅读对象（epub、txt 或 markdown)，与 Entry 并列：不绑定 Source、不进入 Entry 摄取管道、不参与 Story 聚合；包含元数据（identifier、标题、作者）、章节（标题 + 安全化的 HTML）、阅读进度（章节索引 + 章节内滚动比例）与原始文件 blob。重复的书（同 identifier 或同标题+作者）拒绝导入，不合并。
+用户导入的长篇阅读对象（epub、txt 或 markdown)，与 Entry 并列：不绑定 Source、不进入 Entry 摄取管道、不参与 Story 聚合；包含元数据（identifier、标题、作者）、章节（标题 + 安全化的 HTML）、阅读进度（章节索引 + 章节内文本偏移与滚动比例）与原始文件 blob。重复的书（同 identifier 或同标题+作者）拒绝导入，不合并。
 _Avoid_: Book、Library、Shelf
 
 **Document Note**:

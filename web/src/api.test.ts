@@ -294,7 +294,7 @@ describe('document API', () => {
     await listDocuments('复杂性')
     await importDocument(new File(['data'], 'book.epub'))
     await getDocument('doc-1')
-    await saveDocumentProgress('doc-1', { chapter_index: 2, scroll_ratio: 0.5 })
+    await saveDocumentProgress('doc-1', { chapter_index: 2, scroll_ratio: 0.5, text_offset: 64 }, { keepalive: true })
     await createDocumentNote('doc-1', { chapter_index: 0, highlight: '高亮', note: '想法' })
     await listDocumentNotes('doc-1')
     await listAllNotes('复杂性')
@@ -311,7 +311,8 @@ describe('document API', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/v1/documents/doc-1', undefined)
     expect(fetchMock).toHaveBeenNthCalledWith(4, '/api/v1/documents/doc-1/progress', expect.objectContaining({
       method: 'PUT',
-      body: JSON.stringify({ chapter_index: 2, scroll_ratio: 0.5 }),
+      keepalive: true,
+      body: JSON.stringify({ chapter_index: 2, scroll_ratio: 0.5, text_offset: 64 }),
     }))
     expect(fetchMock).toHaveBeenNthCalledWith(5, '/api/v1/documents/doc-1/notes', expect.objectContaining({
       method: 'POST',

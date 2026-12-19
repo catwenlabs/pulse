@@ -96,6 +96,66 @@ describe('DocumentReaderPage', () => {
     rectSpy.mockRestore()
   })
 
+  it('prefers text_offset over scroll_ratio when restoring across layouts', async () => {
+    const rect = (top: number, height: number) => ({
+      top, height, bottom: top + height, left: 0, right: 100, width: 100, x: 0, y: top, toJSON: () => ({}),
+    })
+    const rectSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const element = this as HTMLElement
+      if (element.dataset?.testid === 'reader-scroll') return rect(0, 800)
+      if (element.dataset?.chapterIndex === '1') return rect(1000, 400)
+      return rect(0, 0)
+    })
+    const originalRangeRect = Range.prototype.getBoundingClientRect
+    Range.prototype.getBoundingClientRect = () => rect(1340, 20) as DOMRect
+
+    renderPage({
+      ...documentFixture,
+      progress: { chapter_index: 1, scroll_ratio: 0.5, text_offset: 3 },
+    })
+
+    await screen.findByRole('heading', { name: '第八章' })
+    await act(async () => {})
+    const container = screen.getByTestId('reader-scroll') as HTMLElement
+    // Target text offset is at y=1340, anchorY=80 → scrollTop = 1260 (not 1120 from scroll_ratio).
+    expect(container.scrollTop).toBe(1260)
+    Range.prototype.getBoundingClientRect = originalRangeRect
+    rectSpy.mockRestore()
+  })
+
+  it('flushes dirty progress with keepalive on visibilitychange hidden', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(documentFixture), { status: 200 }))
+      .mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    if (typeof Element.prototype.scrollIntoView !== 'function') {
+      Element.prototype.scrollIntoView = vi.fn()
+    }
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DocumentReaderPage documentID="doc-1" />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: '测试之书' })
+
+    // Hiding the tab before any scroll does not overwrite remote progress.
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/progress'))).toBe(false)
+
+    // Scrolling marks progress dirty; hiding the tab flushes immediately with keepalive.
+    fireEvent.scroll(screen.getByTestId('reader-scroll'))
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    const progressCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/progress'))
+    expect(progressCall).toBeTruthy()
+    expect(progressCall?.[1].method).toBe('PUT')
+    expect(progressCall?.[1].keepalive).toBe(true)
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+  })
+
   it('jumps to a chapter from the sidebar', async () => {
     const scrollSpy = vi.fn()
     Element.prototype.scrollIntoView = scrollSpy
