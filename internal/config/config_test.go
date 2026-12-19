@@ -32,11 +32,11 @@ func TestLoadUsesDefaults(t *testing.T) {
 	if cfg.EmbeddingProvider != "disabled" {
 		t.Errorf("EmbeddingProvider = %q, want disabled", cfg.EmbeddingProvider)
 	}
-	if cfg.EmbeddingBaseURL != "http://127.0.0.1:11434" {
-		t.Errorf("EmbeddingBaseURL = %q", cfg.EmbeddingBaseURL)
+	if cfg.EmbeddingBaseURL != "" {
+		t.Errorf("EmbeddingBaseURL = %q, want empty default", cfg.EmbeddingBaseURL)
 	}
-	if cfg.EmbeddingModel != "qwen3-embedding" {
-		t.Errorf("EmbeddingModel = %q", cfg.EmbeddingModel)
+	if cfg.EmbeddingModel != "" {
+		t.Errorf("EmbeddingModel = %q, want empty default", cfg.EmbeddingModel)
 	}
 	if cfg.AIProvider != "disabled" || cfg.AIBaseURL != "http://127.0.0.1:11434/v1" ||
 		cfg.AIModel != "qwen3:8b" || cfg.AITimeout != 2*time.Minute || cfg.AIMaxDigestStories != 2000 ||
@@ -53,9 +53,10 @@ func TestLoadParsesRoles(t *testing.T) {
 		"PULSE_WEB_DIR":                     "/custom/web",
 		"PULSE_IMPORT_ROOTS":                "/imports,/more-imports",
 		"PULSE_MASTER_KEY":                  "external-key",
-		"PULSE_EMBEDDING_PROVIDER":          "ollama",
-		"PULSE_EMBEDDING_BASE_URL":          "http://ollama:11434/",
-		"PULSE_EMBEDDING_MODEL":             "qwen3-embedding:0.6b",
+		"PULSE_EMBEDDING_PROVIDER":          "openai-compatible",
+		"PULSE_EMBEDDING_BASE_URL":          "https://api.siliconflow.cn/v1/",
+		"PULSE_EMBEDDING_API_KEY":           "embed-secret",
+		"PULSE_EMBEDDING_MODEL":             "BAAI/bge-m3",
 		"PULSE_AI_PROVIDER":                 "openai-compatible",
 		"PULSE_AI_BASE_URL":                 "https://openrouter.ai/api/v1/",
 		"PULSE_AI_API_KEY":                  "secret",
@@ -90,9 +91,10 @@ func TestLoadParsesRoles(t *testing.T) {
 	if cfg.MasterKey != "external-key" {
 		t.Errorf("MasterKey was not loaded")
 	}
-	if cfg.EmbeddingProvider != "ollama" ||
-		cfg.EmbeddingBaseURL != "http://ollama:11434" ||
-		cfg.EmbeddingModel != "qwen3-embedding:0.6b" {
+	if cfg.EmbeddingProvider != "openai-compatible" ||
+		cfg.EmbeddingBaseURL != "https://api.siliconflow.cn/v1" ||
+		cfg.EmbeddingAPIKey != "embed-secret" ||
+		cfg.EmbeddingModel != "BAAI/bge-m3" {
 		t.Errorf("embedding config = %#v", cfg)
 	}
 	if cfg.AIProvider != "openai-compatible" || cfg.AIBaseURL != "https://openrouter.ai/api/v1" ||
@@ -114,11 +116,13 @@ func TestLoadRejectsInvalidEmbeddingConfiguration(t *testing.T) {
 	tests := []map[string]string{
 		{"PULSE_EMBEDDING_PROVIDER": "unknown"},
 		{
-			"PULSE_EMBEDDING_PROVIDER": "ollama",
+			"PULSE_EMBEDDING_PROVIDER": "openai-compatible",
 			"PULSE_EMBEDDING_BASE_URL": "file:///tmp/model",
+			"PULSE_EMBEDDING_MODEL":    "bge-m3",
 		},
 		{
-			"PULSE_EMBEDDING_PROVIDER": "ollama",
+			"PULSE_EMBEDDING_PROVIDER": "openai-compatible",
+			"PULSE_EMBEDDING_BASE_URL": "https://api.siliconflow.cn/v1",
 			"PULSE_EMBEDDING_MODEL":    " ",
 		},
 	}

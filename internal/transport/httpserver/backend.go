@@ -8,6 +8,7 @@ import (
 	"github.com/catwenlabs/pulse/internal/ai"
 	"github.com/catwenlabs/pulse/internal/aichat"
 	"github.com/catwenlabs/pulse/internal/document"
+	"github.com/catwenlabs/pulse/internal/embedding"
 	"github.com/catwenlabs/pulse/internal/entry"
 	"github.com/catwenlabs/pulse/internal/ingestion"
 	"github.com/catwenlabs/pulse/internal/opml"
@@ -114,8 +115,9 @@ type backend struct {
 	stories       storyRepository
 	reclusterer   storyReclusterer
 	summarization ai.Summarization
-	aiSettings    ai.SettingsManager
-	aiProfiles    ai.ProfileManager
+	aiSettings        ai.SettingsManager
+	embeddingSettings embedding.SettingsManager
+	aiProfiles        ai.ProfileManager
 	chat          aichat.Chat
 	documents     documentRepository
 	opdsSettings  opdsSettingsRepository
@@ -241,6 +243,36 @@ func WithAISettings(base Backend, settings ai.SettingsManager) Backend {
 		service.aiSettings = settings
 	}
 	return base
+}
+
+// WithEmbeddingSettings attaches the optional runtime Story embedding settings
+// manager to a backend.
+func WithEmbeddingSettings(base Backend, settings embedding.SettingsManager) Backend {
+	if service, ok := base.(*backend); ok {
+		service.embeddingSettings = settings
+	}
+	return base
+}
+
+func (service *backend) GetEmbeddingSettings(ctx context.Context) (embedding.Settings, error) {
+	if service.embeddingSettings == nil {
+		return embedding.Settings{}, embedding.ErrUnavailable
+	}
+	return service.embeddingSettings.GetSettings(ctx)
+}
+
+func (service *backend) UpdateEmbeddingSettings(ctx context.Context, input embedding.SettingsInput) (embedding.Settings, error) {
+	if service.embeddingSettings == nil {
+		return embedding.Settings{}, embedding.ErrUnavailable
+	}
+	return service.embeddingSettings.UpdateSettings(ctx, input)
+}
+
+func (service *backend) TestEmbeddingSettings(ctx context.Context, input embedding.SettingsInput) (embedding.TestResult, error) {
+	if service.embeddingSettings == nil {
+		return embedding.TestResult{}, embedding.ErrUnavailable
+	}
+	return service.embeddingSettings.TestSettings(ctx, input)
 }
 
 // WithOPDS attaches the optional OPDS catalog settings store to a backend.

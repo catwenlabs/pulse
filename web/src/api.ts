@@ -215,6 +215,34 @@ export interface AIProviderSettingsInput {
   disable_thinking?: boolean
 }
 
+export type EmbeddingProviderMode = 'disabled' | 'openai-compatible'
+
+export interface EmbeddingSettings {
+  provider: EmbeddingProviderMode
+  base_url: string
+  model: string
+  has_api_key: boolean
+  master_key_configured: boolean
+  source: 'database' | 'env' | 'default'
+  updated_at?: string
+}
+
+export interface EmbeddingSettingsInput {
+  provider: EmbeddingProviderMode
+  base_url?: string
+  model?: string
+  api_key?: string
+  clear_api_key?: boolean
+}
+
+export interface EmbeddingTestResult {
+  ok: boolean
+  model?: string
+  dimensions?: number
+  latency_ms: number
+  error?: string
+}
+
 export interface StoryAISummary {
   story_id: string
   status: AIArtifactStatus
@@ -611,6 +639,26 @@ export function updateAISettings(input: AIProviderSettingsInput): Promise<AIProv
 
 export function testAISettings(input: AIProviderSettingsInput): Promise<AIProviderTestResult> {
   return request<AIProviderTestResult>('/api/v1/ai/settings/test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
+export function getEmbeddingSettings(): Promise<EmbeddingSettings> {
+  return request<EmbeddingSettings>('/api/v1/ai/embedding-settings')
+}
+
+export function updateEmbeddingSettings(input: EmbeddingSettingsInput): Promise<EmbeddingSettings> {
+  return request<EmbeddingSettings>('/api/v1/ai/embedding-settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
+export function testEmbeddingSettings(input: EmbeddingSettingsInput): Promise<EmbeddingTestResult> {
+  return request<EmbeddingTestResult>('/api/v1/ai/embedding-settings/test', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),

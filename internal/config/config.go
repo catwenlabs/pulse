@@ -29,6 +29,7 @@ type Config struct {
 	Roles                    []Role
 	EmbeddingProvider        string
 	EmbeddingBaseURL         string
+	EmbeddingAPIKey          string
 	EmbeddingModel           string
 	AIProvider               string
 	AIBaseURL                string
@@ -54,8 +55,8 @@ func Load(lookup LookupEnv) (Config, error) {
 		ImportRoots:             []string{"/data/imports"},
 		Roles:                   append([]Role(nil), allRoles...),
 		EmbeddingProvider:       "disabled",
-		EmbeddingBaseURL:        "http://127.0.0.1:11434",
-		EmbeddingModel:          "qwen3-embedding",
+		EmbeddingBaseURL:        "",
+		EmbeddingModel:          "",
 		AIProvider:              "disabled",
 		AIBaseURL:               "http://127.0.0.1:11434/v1",
 		AIModel:                 "qwen3:8b",
@@ -94,6 +95,9 @@ func Load(lookup LookupEnv) (Config, error) {
 	}
 	if value, ok := lookup("PULSE_EMBEDDING_BASE_URL"); ok && strings.TrimSpace(value) != "" {
 		cfg.EmbeddingBaseURL = strings.TrimRight(strings.TrimSpace(value), "/")
+	}
+	if value, ok := lookup("PULSE_EMBEDDING_API_KEY"); ok {
+		cfg.EmbeddingAPIKey = strings.TrimSpace(value)
 	}
 	if value, ok := lookup("PULSE_EMBEDDING_MODEL"); ok {
 		cfg.EmbeddingModel = strings.TrimSpace(value)
@@ -166,19 +170,24 @@ func Load(lookup LookupEnv) (Config, error) {
 		}
 		cfg.AIChatProviderInputLimit = limit
 	}
-	if cfg.EmbeddingProvider != "disabled" && cfg.EmbeddingProvider != "ollama" {
+	if cfg.EmbeddingProvider == "" {
+		cfg.EmbeddingProvider = "disabled"
+	}
+	if cfg.EmbeddingProvider != "disabled" && cfg.EmbeddingProvider != "openai-compatible" {
 		return Config{}, fmt.Errorf(
 			"invalid PULSE_EMBEDDING_PROVIDER: unknown provider %q",
 			cfg.EmbeddingProvider,
 		)
 	}
-	embeddingURL, err := url.Parse(cfg.EmbeddingBaseURL)
-	if err != nil || (embeddingURL.Scheme != "http" && embeddingURL.Scheme != "https") ||
-		embeddingURL.Host == "" {
-		return Config{}, fmt.Errorf("invalid PULSE_EMBEDDING_BASE_URL: absolute HTTP(S) URL required")
-	}
-	if cfg.EmbeddingProvider == "ollama" && cfg.EmbeddingModel == "" {
-		return Config{}, fmt.Errorf("invalid PULSE_EMBEDDING_MODEL: model is required")
+	if cfg.EmbeddingProvider != "disabled" {
+		embeddingURL, err := url.Parse(cfg.EmbeddingBaseURL)
+		if err != nil || (embeddingURL.Scheme != "http" && embeddingURL.Scheme != "https") ||
+			embeddingURL.Host == "" {
+			return Config{}, fmt.Errorf("invalid PULSE_EMBEDDING_BASE_URL: absolute HTTP(S) URL required")
+		}
+		if cfg.EmbeddingModel == "" {
+			return Config{}, fmt.Errorf("invalid PULSE_EMBEDDING_MODEL: model is required")
+		}
 	}
 	if cfg.AIProvider != "disabled" && cfg.AIProvider != "ollama" && cfg.AIProvider != "openai-compatible" {
 		return Config{}, fmt.Errorf("invalid PULSE_AI_PROVIDER: unknown provider %q", cfg.AIProvider)

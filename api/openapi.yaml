@@ -491,6 +491,60 @@ paths:
           $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
+  /ai/embedding-settings:
+    get:
+      operationId: getEmbeddingSettings
+      summary: Get optional Story aggregation embedding configuration (credentials redacted)
+      responses:
+        "200":
+          description: Current embedding configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbeddingSettings"
+        "503":
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: updateEmbeddingSettings
+      summary: Save or disable optional Story aggregation embedding configuration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmbeddingSettingsInput"
+      responses:
+        "200":
+          description: Saved embedding configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbeddingSettings"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /ai/embedding-settings/test:
+    post:
+      operationId: testEmbeddingSettings
+      summary: Test connectivity to an OpenAI-compatible embedding endpoint without saving
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmbeddingSettingsInput"
+      responses:
+        "200":
+          description: Embedding connectivity test result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbeddingTestResult"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
   /stories/{storyId}/ai-summary:
     parameters:
       - name: storyId
@@ -1618,6 +1672,60 @@ paths:
               schema:
                 $ref: "#/components/schemas/AIProviderTestResult"
         "400":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /ai/embedding-settings:
+    get:
+      operationId: getEmbeddingSettings
+      summary: Get optional Story aggregation embedding configuration (credentials redacted)
+      responses:
+        "200":
+          description: Current embedding configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbeddingSettings"
+        "503":
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: updateEmbeddingSettings
+      summary: Save or disable optional Story aggregation embedding configuration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmbeddingSettingsInput"
+      responses:
+        "200":
+          description: Saved embedding configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbeddingSettings"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+  /ai/embedding-settings/test:
+    post:
+      operationId: testEmbeddingSettings
+      summary: Test connectivity to an OpenAI-compatible embedding endpoint without saving
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmbeddingSettingsInput"
+      responses:
+        "200":
+          description: Embedding connectivity test result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbeddingTestResult"
+        "422":
           $ref: "#/components/responses/Problem"
         "503":
           $ref: "#/components/responses/Problem"
@@ -3039,4 +3147,54 @@ components:
           type: string
           format: uri
         filename:
+          type: string
+    EmbeddingSettings:
+      type: object
+      required: [provider, base_url, model, has_api_key, master_key_configured, source]
+      properties:
+        provider:
+          type: string
+          enum: [disabled, openai-compatible]
+        base_url:
+          type: string
+        model:
+          type: string
+        has_api_key:
+          type: boolean
+        master_key_configured:
+          type: boolean
+        source:
+          type: string
+          enum: [database, env, default]
+        updated_at:
+          type: string
+          format: date-time
+    EmbeddingSettingsInput:
+      type: object
+      required: [provider]
+      properties:
+        provider:
+          type: string
+          enum: [disabled, openai-compatible]
+        base_url:
+          type: string
+        model:
+          type: string
+        api_key:
+          type: string
+        clear_api_key:
+          type: boolean
+    EmbeddingTestResult:
+      type: object
+      required: [ok, latency_ms]
+      properties:
+        ok:
+          type: boolean
+        model:
+          type: string
+        dimensions:
+          type: integer
+        latency_ms:
+          type: integer
+        error:
           type: string

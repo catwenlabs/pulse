@@ -96,16 +96,20 @@ func runContext(ctx context.Context, cfg config.Config, ready ...chan<- struct{}
 	if err != nil {
 		return fmt.Errorf("create driver registry: %w", err)
 	}
-	var embeddingProvider embedding.Provider
-	if cfg.EmbeddingProvider == "ollama" {
-		embeddingProvider, err = embedding.NewOllama(
-			cfg.EmbeddingBaseURL,
-			cfg.EmbeddingModel,
-			nil,
-		)
-		if err != nil {
-			return fmt.Errorf("configure embedding provider: %w", err)
-		}
+	embeddingSettingsStore := postgresstore.NewEmbeddingSettingsStore(pool, credentialCipher)
+	embeddingProvider := embedding.NewDynamicProvider(nil)
+	embeddingSettingsService := embedding.NewSettingsService(embeddingSettingsStore, embeddingProvider, embedding.SettingsServiceOptions{
+		Fallback: embedding.SettingsRecord{
+			Provider:  cfg.EmbeddingProvider,
+			BaseURL:   cfg.EmbeddingBaseURL,
+			Model:     cfg.EmbeddingModel,
+			APIKey:    cfg.EmbeddingAPIKey,
+			HasAPIKey: cfg.EmbeddingAPIKey != "",
+		},
+		MasterKeyConfigured: credentialCipher != nil,
+	})
+	if err := embeddingSettingsService.Sync(ctx); err != nil {
+		return fmt.Errorf("configure embedding provider: %w", err)
 	}
 	storyProcessor := story.NewProcessor(storyStore, embeddingProvider, changeHub.PublishSource)
 	aiStore := postgresstore.NewAIStore(pool, postgresstore.AIStoreOptions{
@@ -160,6 +164,7 @@ func runContext(ctx context.Context, cfg config.Config, ready ...chan<- struct{}
 		ruleStore,
 	)
 	backend = httpserver.WithAISettings(backend, aiSettingsService)
+	backend = httpserver.WithEmbeddingSettings(backend, embeddingSettingsService)
 	backend = httpserver.WithAIProfiles(backend, aiProfileService)
 	backend = httpserver.WithAIChat(backend, aiChatService)
 	backend = httpserver.WithDocuments(backend, documentStore)

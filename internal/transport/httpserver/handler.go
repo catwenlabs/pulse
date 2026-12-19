@@ -23,6 +23,7 @@ import (
 	"github.com/catwenlabs/pulse/internal/ai"
 	"github.com/catwenlabs/pulse/internal/aichat"
 	"github.com/catwenlabs/pulse/internal/document"
+	"github.com/catwenlabs/pulse/internal/embedding"
 	"github.com/catwenlabs/pulse/internal/entry"
 	"github.com/catwenlabs/pulse/internal/events"
 	"github.com/catwenlabs/pulse/internal/ingestion"
@@ -113,6 +114,12 @@ type aiSettingsBackend interface {
 	GetAISettings(context.Context) (ai.ProviderSettings, error)
 	UpdateAISettings(context.Context, ai.ProviderSettingsInput) (ai.ProviderSettings, error)
 	TestAISettings(context.Context, ai.ProviderSettingsInput) (ai.ProviderTestResult, error)
+}
+
+type embeddingSettingsBackend interface {
+	GetEmbeddingSettings(context.Context) (embedding.Settings, error)
+	UpdateEmbeddingSettings(context.Context, embedding.SettingsInput) (embedding.Settings, error)
+	TestEmbeddingSettings(context.Context, embedding.SettingsInput) (embedding.TestResult, error)
 }
 
 type aiProfilesBackend interface {
@@ -206,6 +213,9 @@ func newHandler(backend Backend, web fs.FS, hub *events.LibraryChangeHub) http.H
 	mux.HandleFunc("GET /api/v1/ai/settings", getAISettings(backend))
 	mux.HandleFunc("PUT /api/v1/ai/settings", updateAISettings(backend))
 	mux.HandleFunc("POST /api/v1/ai/settings/test", testAISettings(backend))
+	mux.HandleFunc("GET /api/v1/ai/embedding-settings", getEmbeddingSettings(backend))
+	mux.HandleFunc("PUT /api/v1/ai/embedding-settings", updateEmbeddingSettings(backend))
+	mux.HandleFunc("POST /api/v1/ai/embedding-settings/test", testEmbeddingSettings(backend))
 	mux.HandleFunc("PATCH /api/v1/stories/{id}", updateStory(backend))
 	mux.HandleFunc("PUT /api/v1/stories/{id}/representative", setStoryRepresentative(backend))
 	mux.HandleFunc("POST /api/v1/stories/{id}/merge", mergeStory(backend))
@@ -341,6 +351,66 @@ func deleteAIProfile(backend Backend) http.HandlerFunc {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func getEmbeddingSettings(backend Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		settingsBackend, ok := backend.(embeddingSettingsBackend)
+		if !ok {
+			writeDomainError(w, embedding.ErrUnavailable)
+			return
+		}
+		settings, err := settingsBackend.GetEmbeddingSettings(request.Context())
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, settings)
+	}
+}
+
+func updateEmbeddingSettings(backend Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		settingsBackend, ok := backend.(embeddingSettingsBackend)
+		if !ok {
+			writeDomainError(w, embedding.ErrUnavailable)
+			return
+		}
+		request.Body = http.MaxBytesReader(w, request.Body, 1<<20)
+		var input embedding.SettingsInput
+		if err := json.NewDecoder(request.Body).Decode(&input); err != nil {
+			writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error(), "")
+			return
+		}
+		saved, err := settingsBackend.UpdateEmbeddingSettings(request.Context(), input)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, saved)
+	}
+}
+
+func testEmbeddingSettings(backend Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		settingsBackend, ok := backend.(embeddingSettingsBackend)
+		if !ok {
+			writeDomainError(w, embedding.ErrUnavailable)
+			return
+		}
+		request.Body = http.MaxBytesReader(w, request.Body, 1<<20)
+		var input embedding.SettingsInput
+		if err := json.NewDecoder(request.Body).Decode(&input); err != nil {
+			writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error(), "")
+			return
+		}
+		result, err := settingsBackend.TestEmbeddingSettings(request.Context(), input)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 
@@ -1985,6 +2055,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	var queueLimitErr *ai.QueueLimitError
 	var chatValidationErr *aichat.ValidationError
 	var documentValidationErr *document.ValidationError
+	var embeddingValidationErr *embedding.ValidationError
 	var opdsFetchErr *document.OPDSFetchError
 	var duplicateToolErr *aichat.DuplicateToolError
 	var selectionSizeErr *aichat.SelectionSizeError
@@ -2018,7 +2089,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeProblem(w, http.StatusBadRequest, "invalid_cursor", err.Error(), "cursor")
 	case errors.Is(err, story.ErrReclusterUnavailable):
 		writeProblem(w, http.StatusServiceUnavailable, "recluster_unavailable", err.Error(), "")
-	case errors.Is(err, ai.ErrUnavailable), errors.Is(err, aichat.ErrUnavailable):
+	case errors.Is(err, ai.ErrUnavailable), errors.Is(err, aichat.ErrUnavailable), errors.Is(err, embedding.ErrUnavailable):
 		writeProblem(w, http.StatusServiceUnavailable, "ai_unavailable", err.Error(), "")
 	case errors.Is(err, ai.ErrNoStories):
 		writeProblem(w, http.StatusUnprocessableEntity, "ai_no_stories", err.Error(), "")
@@ -2038,6 +2109,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeProblem(w, http.StatusUnprocessableEntity, "validation_error", chatValidationErr.Message, chatValidationErr.Field)
 	case errors.As(err, &documentValidationErr):
 		writeProblem(w, http.StatusUnprocessableEntity, "validation_error", documentValidationErr.Message, documentValidationErr.Field)
+	case errors.As(err, &embeddingValidationErr):
+		writeProblem(w, http.StatusUnprocessableEntity, "validation_error", embeddingValidationErr.Message, embeddingValidationErr.Field)
 	case errors.As(err, &duplicateToolErr):
 		writeProblem(w, http.StatusConflict, "ai_tool_exists", duplicateToolErr.Error(), "name")
 	case errors.As(err, &selectionSizeErr):

@@ -528,6 +528,10 @@ func (store *StoryStore) Candidates(
 			  AND coalesce(entry.published_at, entry.discovered_at)
 			      BETWEEN $2::timestamptz - interval '7 days'
 			          AND $2::timestamptz + interval '7 days'
+			  AND (
+			      ($3 <> '' AND entry.content_hash = $3)
+			      OR ($4 <> '' AND (entry.normalized_title % $4 OR $4 <% entry.normalized_title))
+			  )
 			ORDER BY
 				CASE WHEN entry.content_hash <> '' AND entry.content_hash = $3 THEN 1 ELSE 0 END DESC,
 				word_similarity(entry.normalized_title, $4) DESC,

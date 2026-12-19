@@ -28,6 +28,7 @@ export const queryKeys = {
   digestPreview: (scope: { start_at?: string; end_at?: string; max_stories?: number; order?: string }) => ['digest-preview', scope] as const,
   aiProfiles: ['ai-profiles'] as const,
   aiSettings: ['ai-settings'] as const,
+  embeddingSettings: ['embedding-settings'] as const,
   chatTools: ['chat-tools'] as const,
   chatConversations: ['chat-conversations'] as const,
   chatConversation: (id: string) => ['chat-conversation', id] as const,

@@ -180,7 +180,7 @@ func (processor *Processor) addEmbedding(ctx context.Context, item *Candidate) e
 }
 
 func (processor *Processor) embeddingAvailable() bool {
-	if processor.embedder == nil {
+	if processor.embedder == nil || processor.embedder.Model() == "" {
 		return false
 	}
 	processor.mu.Lock()
