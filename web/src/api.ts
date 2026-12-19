@@ -970,6 +970,8 @@ export interface DocumentSummary {
   title: string
   author?: string
   chapter_count: number
+  progress?: DocumentProgress
+  last_read_at?: string
 }
 
 export interface DocumentChapter {
@@ -1125,7 +1127,10 @@ export function createDocumentNote(id: string, input: DocumentNoteInput): Promis
 // updateDocumentNote rewrites the personal note of an existing highlight:
 // highlights are saved instantly while reading and the note is filled in
 // afterwards.
-export function updateDocumentNote(noteId: string, input: { note: string }): Promise<DocumentNote> {
+export function updateDocumentNote(
+  noteId: string,
+  input: { note: string; highlight_color?: string },
+): Promise<DocumentNote> {
   return request<DocumentNote>(`/api/v1/notes/${noteId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },

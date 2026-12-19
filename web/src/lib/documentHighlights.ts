@@ -28,6 +28,8 @@ interface NormalizedText {
 export interface HighlightPassage {
   id: string
   highlight: string
+  hasNote?: boolean
+  color?: string
 }
 
 export function normalizePassage(value: string): string {
@@ -56,7 +58,7 @@ function dedupePassages(passages: Array<string | HighlightPassage>): HighlightPa
     const needle = normalizePassage(entry.highlight)
     if (needle === '' || seen.has(needle)) continue
     seen.add(needle)
-    result.push({ id: entry.id, highlight: needle })
+    result.push({ id: entry.id, highlight: needle, hasNote: entry.hasNote, color: entry.color })
   }
   return result
 }
@@ -89,7 +91,7 @@ function applyPassage(root: HighlightRoot, passage: HighlightPassage): void {
       groups.set(entry.node, { start: entry.offset, end: entry.offset + 1 })
     }
   }
-  for (const [node, range] of groups) wrapNodeRange(node, range.start, range.end, passage.id)
+  for (const [node, range] of groups) wrapNodeRange(node, range.start, range.end, passage.id, Boolean(passage.hasNote), passage.color ?? '')
 }
 
 // buildNormalizedText walks every text node under root and emits one
@@ -129,13 +131,15 @@ function buildNormalizedText(root: HighlightRoot): NormalizedText {
 
 // wrapNodeRange marks [start, end) inside one text node, splitting off any
 // unmarked head and tail first.
-function wrapNodeRange(node: Text, start: number, end: number, noteId: string): void {
+function wrapNodeRange(node: Text, start: number, end: number, noteId: string, hasNote: boolean, color: string): void {
   let target = node
   if (end < target.length) target.splitText(end)
   if (start > 0) target = target.splitText(start)
   const mark = node.ownerDocument.createElement('mark')
   mark.className = HIGHLIGHT_CLASS
   if (noteId !== '') mark.dataset.noteId = noteId
+  if (hasNote) mark.dataset.hasNote = 'true'
+  if (color !== '' && color !== 'yellow') mark.dataset.color = color
   target.replaceWith(mark)
   mark.append(target)
 }

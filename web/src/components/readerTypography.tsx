@@ -9,6 +9,15 @@ const STORAGE_KEY = 'pulse.reader-typography'
 
 export interface FontOption { id: string; label: string; stack: string }
 export interface SpacingOption { id: string; label: string; value: number }
+export type ReaderTheme = 'system' | 'sepia' | 'soft' | 'night'
+export interface ThemeOption { id: ReaderTheme; label: string; swatch: string }
+
+export const READER_THEMES: readonly ThemeOption[] = [
+  { id: 'system', label: '跟随', swatch: 'linear-gradient(135deg, #ffffff 50%, #1c1d21 50%)' },
+  { id: 'sepia', label: '米黄', swatch: '#f6eedc' },
+  { id: 'soft', label: '柔灰', swatch: '#eef0f2' },
+  { id: 'night', label: '夜间', swatch: '#151618' },
+]
 
 export const FONT_FAMILIES: readonly FontOption[] = [
   { id: 'serif', label: '宋体', stack: 'var(--font-serif)' },
@@ -36,6 +45,7 @@ export interface ReaderTypography {
   fontSize: number
   lineHeight: number
   letterSpacing: number
+  theme: ReaderTheme
 }
 
 export const defaultReaderTypography: ReaderTypography = {
@@ -43,6 +53,7 @@ export const defaultReaderTypography: ReaderTypography = {
   fontSize: 17,
   lineHeight: LINE_HEIGHTS[1].value,
   letterSpacing: LETTER_SPACINGS[1].value,
+  theme: 'system',
 }
 
 function findSpacing(options: readonly SpacingOption[], value: unknown): number | null {
@@ -77,8 +88,11 @@ export function loadReaderTypography(storage: Storage | null = safeStorage()): R
     : stored.fontSize
   const lineHeight = findSpacing(LINE_HEIGHTS, candidate.lineHeight) ?? stored.lineHeight
   const letterSpacing = findSpacing(LETTER_SPACINGS, candidate.letterSpacing) ?? stored.letterSpacing
+  const theme = READER_THEMES.some((option) => option.id === candidate.theme)
+    ? (candidate.theme as ReaderTheme)
+    : stored.theme
 
-  return { fontFamily, fontSize, lineHeight, letterSpacing }
+  return { fontFamily, fontSize, lineHeight, letterSpacing, theme }
 }
 
 function safeStorage(): Storage | null {
@@ -211,6 +225,26 @@ export function ReaderTypographyPanel({ controls }: { controls: ReaderTypography
       </OptionRow>
       <OptionRow label="字间距">
         {spacingButton(LETTER_SPACINGS, typography.letterSpacing, (value) => update({ letterSpacing: value }))}
+      </OptionRow>
+      <OptionRow label="纸色">
+        <div role="group" aria-label="阅读纸色" className="flex gap-1">
+          {READER_THEMES.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={option.id === typography.theme}
+              className={`flex items-center gap-1.5 ${optionButtonClass(option.id === typography.theme)}`}
+              onClick={() => update({ theme: option.id })}
+            >
+              <span
+                aria-hidden="true"
+                className="inline-block size-2.5 rounded-full border border-black/15"
+                style={{ background: option.swatch }}
+              />
+              <span>{option.label}</span>
+            </button>
+          ))}
+        </div>
       </OptionRow>
       <div className="flex justify-end border-t border-border pt-2">
         <button

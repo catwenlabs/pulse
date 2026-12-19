@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import { createDocumentNote, deleteDocumentNote, getDocument, listDocumentNotes, saveDocumentProgress, updateDocumentNote, type Document, type DocumentNote, type DocumentProgress } from '../api'
 import { highlightContentHtml, normalizePassage, type HighlightPassage } from '../lib/documentHighlights'
 import { measureTextOffsetAtY, measureTopForTextOffset } from '../lib/documentProgress'
 import { resolveDocumentAssets } from './documentAssets'
+import { HighlightPopover, type HighlightAnchor } from './HighlightPopover'
+import { ImageLightbox } from './ImageLightbox'
 import { SelectionChatSurface } from './SelectionChatSurface'
 import { ReaderToolbar, type ReaderToolView } from './readerToolbar'
-import { readerTypographyStyle, useReaderTypography } from './readerTypography'
+import { readerTypographyStyle, useReaderTypography, type ReaderTypography } from './readerTypography'
 
 const PROGRESS_SAVE_DELAY_MS = 1200
 // Progress is recorded from an anchor line this many pixels below the
@@ -81,6 +83,14 @@ function ReaderBody({
   const [highlightError, setHighlightError] = useState('')
   const [savingNote, setSavingNote] = useState(false)
   const [noteError, setNoteError] = useState('')
+  const [activeHighlight, setActiveHighlight] = useState<HighlightAnchor | null>(null)
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null)
+  const [readingStatus, setReadingStatus] = useState<{ chapterIndex: number; percent: number }>(() => {
+    const chapterCount = Math.max(doc.chapters.length, 1)
+    if (!doc.progress) return { chapterIndex: 0, percent: 0 }
+    const pct = Math.min(100, Math.max(0, Math.round(((doc.progress.chapter_index + doc.progress.scroll_ratio) / chapterCount) * 100)))
+    return { chapterIndex: doc.progress.chapter_index, percent: pct }
+  })
 
   const saveHighlight = async (chapterIndex: number, selection: string) => {
     setHighlightError('')
@@ -110,6 +120,7 @@ function ReaderBody({
       await deleteDocumentNote(noteId)
       setDeletedNoteIds((current) => new Set(current).add(noteId))
       setHighlightNotice((notice) => (notice?.id === noteId ? null : notice))
+      setActiveHighlight((current) => (current?.noteId === noteId ? null : current))
       // Removing the note being edited drops the editor back to the list.
       if (editingNote?.id === noteId) {
         setEditingNote(null)
@@ -134,13 +145,18 @@ function ReaderBody({
     setTool('notes')
   }, [])
 
+  const saveNoteText = useCallback(async (noteId: string, text: string, color?: string) => {
+    const payload = color !== undefined ? { note: text, highlight_color: color } : { note: text }
+    const updated = await updateDocumentNote(noteId, payload)
+    setNoteRevisions((current) => new Map(current).set(updated.id, updated))
+  }, [])
+
   const saveNote = async () => {
     if (!editingNote) return
     setSavingNote(true)
     setNoteError('')
     try {
-      const updated = await updateDocumentNote(editingNote.id, { note: noteDraft })
-      setNoteRevisions((current) => new Map(current).set(updated.id, updated))
+      await saveNoteText(editingNote.id, noteDraft)
       setEditingNote(null)
       setNoteDraft('')
       setHighlightNotice(null)
@@ -156,17 +172,20 @@ function ReaderBody({
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastSavedRef = useRef('')
   const dirtyRef = useRef(false)
+  const pendingTypographyAnchorRef = useRef<DocumentProgress | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const toolOpenOnPointerDownRef = useRef(false)
-  const typographyControls = useReaderTypography()
-  const contentStyle = useMemo(() => readerTypographyStyle(typographyControls.typography), [typographyControls.typography])
+  const rawTypographyControls = useReaderTypography()
+  const contentStyle = useMemo(
+    () => readerTypographyStyle(rawTypographyControls.typography),
+    [rawTypographyControls.typography],
+  )
 
   useEffect(() => {
     if (!chromeVisible) setTool(null)
   }, [chromeVisible])
 
   const handleReaderClick = useCallback((event: MouseEvent<HTMLElement>) => {
-    if (!onToggleChrome) return
     if (toolOpenOnPointerDownRef.current) {
       toolOpenOnPointerDownRef.current = false
       return
@@ -174,11 +193,38 @@ function ReaderBody({
     if (tool !== null) return
     if (window.getSelection()?.toString().trim()) return
     const target = event.target instanceof Element ? event.target : null
+    if (target instanceof HTMLImageElement && target.closest('.document-content')) {
+      const src = target.currentSrc || target.getAttribute('src') || ''
+      if (src !== '') {
+        setActiveHighlight(null)
+        setLightboxImage({ src, alt: target.alt || '' })
+      }
+      return
+    }
+    const highlightMark = target?.closest<HTMLElement>('mark.document-highlight[data-note-id]')
+    if (highlightMark) {
+      const noteId = highlightMark.dataset.noteId ?? ''
+      if (noteId !== '') {
+        if (activeHighlight?.noteId === noteId) {
+          setActiveHighlight(null)
+          return
+        }
+        const rect = highlightMark.getBoundingClientRect()
+        setActiveHighlight({
+          noteId,
+          left: rect.left + rect.width / 2,
+          top: rect.top,
+          bottom: rect.bottom,
+        })
+      }
+      return
+    }
+    if (!onToggleChrome) return
     if (target?.closest('a, button, input, textarea, select, summary, [role="button"], [role="dialog"], [role="menu"], mark.document-highlight')) {
       return
     }
     onToggleChrome()
-  }, [onToggleChrome, tool])
+  }, [activeHighlight?.noteId, onToggleChrome, tool])
 
   const scrollToChapter = useCallback((index: number, block: ScrollLogicalPosition = 'start') => {
     sectionRefs.current.get(index)?.scrollIntoView({ block, behavior: 'auto' })
@@ -246,6 +292,54 @@ function ReaderBody({
       : { chapter_index: chapter, scroll_ratio: ratio }
   }, [])
 
+  const typographyControls = useMemo(() => ({
+    typography: rawTypographyControls.typography,
+    update: (patch: Partial<ReaderTypography>) => {
+      const layoutChanged =
+        patch.fontSize !== undefined ||
+        patch.fontFamily !== undefined ||
+        patch.lineHeight !== undefined ||
+        patch.letterSpacing !== undefined
+      if (layoutChanged) {
+        pendingTypographyAnchorRef.current = currentProgress()
+      }
+      rawTypographyControls.update(patch)
+    },
+    reset: () => {
+      pendingTypographyAnchorRef.current = currentProgress()
+      rawTypographyControls.reset()
+    },
+  }), [currentProgress, rawTypographyControls])
+
+  // Keep the current reading line anchored when font size or spacing changes.
+  useLayoutEffect(() => {
+    const anchor = pendingTypographyAnchorRef.current
+    if (!anchor) return
+    pendingTypographyAnchorRef.current = null
+    scrollToProgress(anchor)
+  }, [rawTypographyControls.typography, scrollToProgress])
+
+  const updateReadingStatus = useCallback(() => {
+    const container = containerRef.current
+    if (!container) return
+    const sections = [...sectionRefs.current.entries()].sort((left, right) => left[0] - right[0])
+    const anchorY = container.getBoundingClientRect().top + READING_ANCHOR_OFFSET_PX
+    let chapter = 0
+    let ratio = 0
+    for (const [index, section] of sections) {
+      const rect = section.getBoundingClientRect()
+      if (rect.top <= anchorY) {
+        chapter = index
+        ratio = Math.min(Math.max((anchorY - rect.top) / Math.max(rect.height, 1), 0), 1)
+      }
+    }
+    const chapterCount = Math.max(doc.chapters.length, 1)
+    const percent = Math.min(100, Math.max(0, Math.round(((chapter + ratio) / chapterCount) * 100)))
+    setReadingStatus((prev) =>
+      prev.chapterIndex === chapter && prev.percent === percent ? prev : { chapterIndex: chapter, percent },
+    )
+  }, [doc.chapters.length])
+
   const saveProgressNow = useCallback((options?: { keepalive?: boolean }) => {
     if (!containerRef.current) return
     if (saveTimerRef.current) {
@@ -273,6 +367,8 @@ function ReaderBody({
     if (!container) return
     const onScroll = () => {
       dirtyRef.current = true
+      setActiveHighlight(null)
+      updateReadingStatus()
       scheduleSave()
     }
     // pagehide and visibilitychange(hidden) flush the latest position with
@@ -296,18 +392,29 @@ function ReaderBody({
         saveTimerRef.current = null
       }
     }
-  }, [scheduleSave, saveProgressNow])
+  }, [scheduleSave, saveProgressNow, updateReadingStatus])
 
   const chapters = useMemo(() => doc.chapters, [doc.chapters])
   const highlightsByChapter = useMemo(() => {
     const map = new Map<number, HighlightPassage[]>()
     for (const note of notes) {
+      const passage: HighlightPassage = {
+        id: note.id,
+        highlight: note.highlight,
+        hasNote: Boolean(note.note?.trim()),
+        color: note.highlight_color,
+      }
       const passages = map.get(note.chapter_index)
-      if (passages) passages.push({ id: note.id, highlight: note.highlight })
-      else map.set(note.chapter_index, [{ id: note.id, highlight: note.highlight }])
+      if (passages) passages.push(passage)
+      else map.set(note.chapter_index, [passage])
     }
     return map
   }, [notes])
+
+  const activeHighlightNote = useMemo(
+    () => (activeHighlight ? notes.find((note) => note.id === activeHighlight.noteId) ?? null : null),
+    [activeHighlight, notes],
+  )
 
   // Highlight marks are baked into the chapter HTML before React renders it.
   // Painting them onto the live DOM would be wiped by React 19, which resets
@@ -322,24 +429,50 @@ function ReaderBody({
     return map
   }, [chapters, doc.id, highlightsByChapter])
 
+  const currentChapterTitle = chapters[readingStatus.chapterIndex]?.title || `第 ${readingStatus.chapterIndex + 1} 章`
+
   return (
-    <div ref={containerRef} data-testid="reader-scroll" className="flex h-full min-h-0 w-full overflow-y-auto">
+    <div
+      ref={containerRef}
+      data-testid="reader-scroll"
+      data-reader-theme={typographyControls.typography.theme}
+      className="reader-surface relative flex h-full min-h-0 w-full overflow-y-auto"
+    >
+      <div
+        role="progressbar"
+        aria-label="阅读进度"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={readingStatus.percent}
+        className="pointer-events-none fixed top-0 left-0 right-0 z-30 h-0.5 bg-transparent"
+      >
+        <div
+          className="h-full bg-primary/70 transition-[width] duration-150"
+          style={{ width: `${readingStatus.percent}%` }}
+        />
+      </div>
       <aside
         className={`sticky top-0 h-full shrink-0 overflow-y-auto max-md:hidden ${sidebarOpen ? 'w-56 border-r border-border p-3' : 'w-0 overflow-hidden border-r-0 p-0'}`}
       >
         <p className="mb-2 truncate px-2 text-sm font-semibold">{doc.title}</p>
         <ul className="space-y-0.5">
-          {chapters.map((chapter) => (
-            <li key={chapter.index}>
-              <button
-                type="button"
-                className="w-full truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-                onClick={() => scrollToChapter(chapter.index)}
-              >
-                {chapter.title || `第 ${chapter.index + 1} 章`}
-              </button>
-            </li>
-          ))}
+          {chapters.map((chapter) => {
+            const isCurrent = readingStatus.chapterIndex === chapter.index
+            return (
+              <li key={chapter.index}>
+                <button
+                  type="button"
+                  aria-current={isCurrent ? 'location' : undefined}
+                  className={`w-full truncate rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
+                    isCurrent ? 'bg-primary/10 font-medium text-primary' : 'hover:bg-accent'
+                  }`}
+                  onClick={() => scrollToChapter(chapter.index)}
+                >
+                  {chapter.title || `第 ${chapter.index + 1} 章`}
+                </button>
+              </li>
+            )
+          })}
         </ul>
       </aside>
       <main
@@ -424,10 +557,38 @@ function ReaderBody({
           ))}
         </div>
       </main>
+      <div
+        aria-label="当前阅读状态"
+        className={`pointer-events-none fixed bottom-2.5 left-4 z-20 flex max-w-[65vw] items-center gap-2 rounded-full bg-background/80 px-2.5 py-1 text-[11px] text-muted-foreground backdrop-blur-xs transition-opacity duration-200 max-md:bottom-[calc(4.75rem+min(env(safe-area-inset-bottom),12px))] ${chromeVisible ? 'opacity-100' : 'opacity-65'}`}
+      >
+        <span className="truncate">{currentChapterTitle}</span>
+        <span className="shrink-0 tabular-nums">{readingStatus.percent}%</span>
+      </div>
+      {lightboxImage && (
+        <ImageLightbox
+          src={lightboxImage.src}
+          alt={lightboxImage.alt}
+          onClose={() => setLightboxImage(null)}
+        />
+      )}
+      {activeHighlight && activeHighlightNote && (
+        <HighlightPopover
+          note={activeHighlightNote}
+          anchor={activeHighlight}
+          onSaveNote={saveNoteText}
+          onRemoveHighlight={removeHighlight}
+          onClose={() => setActiveHighlight(null)}
+        />
+      )}
       <ReaderToolbar
         visible={chromeVisible}
         chapters={chapters}
+        activeChapterIndex={readingStatus.chapterIndex}
         onJumpToChapter={(index) => scrollToChapter(index)}
+        searchChapters={chapters}
+        onJumpToSearchMatch={(chapterIndex, textOffset) => {
+          scrollToProgress({ chapter_index: chapterIndex, scroll_ratio: 0, text_offset: textOffset })
+        }}
         tool={chromeVisible ? tool : null}
         onToolChange={setTool}
         typographyControls={typographyControls}

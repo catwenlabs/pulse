@@ -420,4 +420,109 @@ describe('highlighting', () => {
       expect(document.querySelector('section[data-chapter-index="1"] mark.document-highlight')).toBeNull()
     })
   })
+
+  it('opens an in-place popover when clicking an existing highlight to preview, edit, copy, and remove', async () => {
+    mockReaderFetches()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    await screen.findByRole('heading', { name: '测试之书' })
+
+    const mark = await waitFor(() => {
+      const el = document.querySelector('section[data-chapter-index="1"] mark.document-highlight') as HTMLElement | null
+      expect(el).toBeTruthy()
+      return el!
+    })
+    expect(mark.dataset.hasNote).toBe('true')
+
+    fireEvent.click(mark)
+    const popover = await screen.findByRole('dialog', { name: '划线操作' })
+    expect(popover).toBeTruthy()
+    expect(screen.getByText('呼应上一章')).toBeTruthy()
+
+    // Copy highlighted passage.
+    fireEvent.click(screen.getByRole('button', { name: '复制' }))
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('该机制')
+      expect(screen.getByRole('button', { name: '已复制' })).toBeTruthy()
+    })
+
+    // Inline note editing inside the popover.
+    fireEvent.click(screen.getByRole('button', { name: '编辑笔记' }))
+    const input = screen.getByLabelText('笔记内容')
+    fireEvent.change(input, { target: { value: '更新后的笔记' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => {
+      expect(screen.getByText('更新后的笔记')).toBeTruthy()
+    })
+
+    // Remove highlight from the popover.
+    fireEvent.click(screen.getByRole('button', { name: '取消划线' }))
+    await waitFor(() => {
+      expect(document.querySelector('section[data-chapter-index="1"] mark.document-highlight')).toBeNull()
+      expect(screen.queryByRole('dialog', { name: '划线操作' })).toBeNull()
+    })
+  })
+
+  it('switches highlight color from the popover', async () => {
+    mockReaderFetches()
+    await screen.findByRole('heading', { name: '测试之书' })
+
+    const mark = await waitFor(() => {
+      const el = document.querySelector('section[data-chapter-index="1"] mark.document-highlight') as HTMLElement | null
+      expect(el).toBeTruthy()
+      return el!
+    })
+    fireEvent.click(mark)
+    await screen.findByRole('dialog', { name: '划线操作' })
+
+    fireEvent.click(screen.getByRole('button', { name: '草绿' }))
+    await waitFor(() => {
+      const updatedMark = document.querySelector('section[data-chapter-index="1"] mark.document-highlight') as HTMLElement | null
+      expect(updatedMark?.dataset.color).toBe('green')
+    })
+  })
+
+  it('shows reading progress, highlights active chapter in TOC, searches in-book, applies local paper theme, and opens image lightbox', async () => {
+    localStorage.clear()
+    renderPage({
+      ...documentFixture,
+      chapters: [
+        { index: 0, title: '第一章', content_html: '<p>开头内容。</p><p><img src="https://example.com/chart.png" alt="架构图"/></p>' },
+        { index: 1, title: '第八章', content_html: '<p>该机制会导致复杂性上升。</p>' },
+        { index: 2, title: '第九章', content_html: '<p>结尾。</p>' },
+      ],
+    })
+
+    await screen.findByRole('heading', { name: '测试之书' })
+
+    // Progress bar & active chapter highlight (chapter 1 at 0.5 of 3 chapters = 50%).
+    const bar = screen.getByRole('progressbar', { name: '阅读进度' })
+    expect(bar.getAttribute('aria-valuenow')).toBe('50')
+    expect(screen.getByRole('button', { name: '第八章' }).getAttribute('aria-current')).toBe('location')
+
+    // Local reading paper theme applies only to reader-scroll, not documentElement.
+    fireEvent.click(screen.getByRole('button', { name: '阅读工具' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /排版设置/ }))
+    fireEvent.click(screen.getByRole('button', { name: '米黄' }))
+    expect(screen.getByTestId('reader-scroll').getAttribute('data-reader-theme')).toBe('sepia')
+    expect(document.documentElement.getAttribute('data-reader-theme')).toBeNull()
+
+    // In-book search inside toolbar.
+    fireEvent.click(screen.getByRole('button', { name: '返回' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /书内搜索/ }))
+    fireEvent.change(screen.getByPlaceholderText('搜索本书内容…'), { target: { value: '复杂性' } })
+    expect(screen.getByText('找到 1 处匹配')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /该机制会导致/ }))
+    expect(screen.queryByRole('dialog', { name: '书内搜索' })).toBeNull()
+
+    // Clicking an illustration opens ImageLightbox.
+    fireEvent.click(screen.getByRole('img', { name: '架构图' }))
+    expect(screen.getByRole('dialog', { name: '架构图' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '关闭插图' }))
+    expect(screen.queryByRole('dialog', { name: '架构图' })).toBeNull()
+    localStorage.clear()
+  })
 })

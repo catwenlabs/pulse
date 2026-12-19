@@ -54,11 +54,13 @@ type Chapter struct {
 
 // Summary is a Document without chapter bodies, used in list views.
 type Summary struct {
-	ID           ID     `json:"id"`
-	Identifier   string `json:"identifier,omitempty"`
-	Title        string `json:"title"`
-	Author       string `json:"author,omitempty"`
-	ChapterCount int    `json:"chapter_count"`
+	ID           ID         `json:"id"`
+	Identifier   string     `json:"identifier,omitempty"`
+	Title        string     `json:"title"`
+	Author       string     `json:"author,omitempty"`
+	ChapterCount int        `json:"chapter_count"`
+	Progress     *Progress  `json:"progress,omitempty"`
+	LastReadAt   *time.Time `json:"last_read_at,omitempty"`
 }
 
 // ImportRequest carries one uploaded file before format-specific parsing.
@@ -105,16 +107,20 @@ type NoteInput struct {
 const MaxNoteTextCharacters = 10000
 
 // NoteTextInput carries the editable part of an existing note: highlights
-// are saved instantly while reading and the note is filled in afterwards.
+// are saved instantly while reading and the note or color is edited afterwards.
 type NoteTextInput struct {
-	Text string `json:"note"`
+	Text  string  `json:"note"`
+	Color *string `json:"highlight_color,omitempty"`
 }
 
-// Validate checks the note text bounds. Empty text is valid: it clears the
-// note.
+// Validate checks the note text and highlight color bounds. Empty text is
+// valid: it clears the note.
 func (input NoteTextInput) Validate() error {
 	if len([]rune(strings.TrimSpace(input.Text))) > MaxNoteTextCharacters {
 		return &ValidationError{Field: "note", Message: "must not exceed " + strconv.Itoa(MaxNoteTextCharacters) + " characters"}
+	}
+	if input.Color != nil && len([]rune(strings.TrimSpace(*input.Color))) > 32 {
+		return &ValidationError{Field: "highlight_color", Message: "must not exceed 32 characters"}
 	}
 	return nil
 }

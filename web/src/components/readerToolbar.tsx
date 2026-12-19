@@ -1,7 +1,8 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import { BookOpen, ChevronLeft, Highlighter, Settings2, Type } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { BookOpen, ChevronLeft, Highlighter, Search, Settings2, Type } from 'lucide-react'
 
-import type { DocumentNote } from '../api'
+import type { DocumentChapter, DocumentNote } from '../api'
+import { searchDocumentChapters } from '../lib/documentSearch'
 import { ReaderTypographyPanel, type ReaderTypographyControls } from './readerTypography'
 
 // ReaderToolbar is the reader's floating tool entry: one bottom-right button
@@ -12,7 +13,7 @@ import { ReaderTypographyPanel, type ReaderTypographyControls } from './readerTy
 // selected. Closes on Escape and on outside pointer presses; scrolling keeps
 // it open.
 
-export type ReaderToolView = 'menu' | 'toc' | 'typography' | 'notes' | 'edit'
+export type ReaderToolView = 'menu' | 'toc' | 'search' | 'typography' | 'notes' | 'edit'
 
 export interface ReaderTocChapter {
   index: number
@@ -22,7 +23,10 @@ export interface ReaderTocChapter {
 interface ReaderToolbarProps {
   visible?: boolean
   chapters: readonly ReaderTocChapter[]
+  activeChapterIndex?: number
   onJumpToChapter: (chapterIndex: number) => void
+  searchChapters?: readonly DocumentChapter[]
+  onJumpToSearchMatch?: (chapterIndex: number, textOffset: number) => void
   tool: ReaderToolView | null
   onToolChange: (tool: ReaderToolView | null) => void
   typographyControls: ReaderTypographyControls
@@ -45,7 +49,10 @@ interface ReaderToolbarProps {
 export function ReaderToolbar({
   visible = true,
   chapters,
+  activeChapterIndex,
   onJumpToChapter,
+  searchChapters,
+  onJumpToSearchMatch,
   tool,
   onToolChange,
   typographyControls,
@@ -98,6 +105,11 @@ export function ReaderToolbar({
           <ReaderToolMenuItem label="目录" onClick={() => onToolChange('toc')}>
             <BookOpen className="size-4" />
           </ReaderToolMenuItem>
+          {searchChapters && onJumpToSearchMatch && (
+            <ReaderToolMenuItem label="书内搜索" onClick={() => onToolChange('search')}>
+              <Search className="size-4" />
+            </ReaderToolMenuItem>
+          )}
           <ReaderToolMenuItem label="排版设置" onClick={() => onToolChange('typography')}>
             <Type className="size-4" />
           </ReaderToolMenuItem>
@@ -118,22 +130,46 @@ export function ReaderToolbar({
             <p className="text-sm text-muted-foreground">暂无目录。</p>
           ) : (
             <ul className="max-h-72 space-y-0.5 overflow-y-auto">
-              {chapters.map((chapter) => (
-                <li key={chapter.index}>
-                  <button
-                    type="button"
-                    className="w-full cursor-pointer truncate rounded-md px-2 py-1.5 text-left text-sm text-card-foreground transition-colors hover:bg-accent hover:text-primary-hover"
-                    onClick={() => {
-                      onJumpToChapter(chapter.index)
-                      onToolChange(null)
-                    }}
-                  >
-                    {chapter.title || `第 ${chapter.index + 1} 章`}
-                  </button>
-                </li>
-              ))}
+              {chapters.map((chapter) => {
+                const isCurrent = activeChapterIndex === chapter.index
+                return (
+                  <li key={chapter.index}>
+                    <button
+                      type="button"
+                      aria-current={isCurrent ? 'location' : undefined}
+                      className={`w-full cursor-pointer truncate rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
+                        isCurrent
+                          ? 'bg-primary/10 font-medium text-primary'
+                          : 'text-card-foreground hover:bg-accent hover:text-primary-hover'
+                      }`}
+                      onClick={() => {
+                        onJumpToChapter(chapter.index)
+                        onToolChange(null)
+                      }}
+                    >
+                      {chapter.title || `第 ${chapter.index + 1} 章`}
+                    </button>
+                  </li>
+                )
+              })}
             </ul>
           )}
+        </div>
+      )}
+      {tool === 'search' && searchChapters && onJumpToSearchMatch && (
+        <div
+          role="dialog"
+          aria-label="书内搜索"
+          className="absolute bottom-14 right-0 w-[min(340px,calc(100vw-2rem))] rounded-xl border border-border bg-card p-4 shadow-[0_18px_50px_rgba(32,29,23,.22)]"
+        >
+          <ReaderSearchPanel
+            chapters={searchChapters}
+            onBack={() => onToolChange('menu')}
+            onSelectMatch={(chapterIndex, textOffset) => {
+              onJumpToSearchMatch(chapterIndex, textOffset)
+              onToolChange(null)
+            }}
+          />
         </div>
       )}
       {tool === 'typography' && (
@@ -205,6 +241,62 @@ function ReaderToolMenuItem({ label, onClick, children }: { label: string; onCli
       {children}
       <span>{label}</span>
     </button>
+  )
+}
+
+function ReaderSearchPanel({
+  chapters,
+  onBack,
+  onSelectMatch,
+}: {
+  chapters: readonly DocumentChapter[]
+  onBack: () => void
+  onSelectMatch: (chapterIndex: number, textOffset: number) => void
+}) {
+  const [query, setQuery] = useState('')
+  const matches = useMemo(() => searchDocumentChapters(chapters, query), [chapters, query])
+
+  return (
+    <>
+      <PanelHeader title="书内搜索" onBack={onBack} />
+      <input
+        type="search"
+        autoFocus
+        placeholder="搜索本书内容…"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        className="mb-3 w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
+      />
+      {query.trim() === '' ? (
+        <p className="text-xs text-muted-foreground">输入关键词在全书章节中查找并跳转。</p>
+      ) : matches.length === 0 ? (
+        <p className="text-xs text-muted-foreground">未找到匹配内容。</p>
+      ) : (
+        <>
+          <p className="mb-2 text-xs text-muted-foreground">找到 {matches.length} 处匹配</p>
+          <ul className="max-h-64 space-y-1.5 overflow-y-auto">
+            {matches.map((item, idx) => (
+              <li key={`${item.chapterIndex}:${item.textOffset}:${idx}`}>
+                <button
+                  type="button"
+                  className="w-full cursor-pointer rounded-md border border-transparent px-2 py-1.5 text-left transition-colors hover:border-border hover:bg-accent"
+                  onClick={() => onSelectMatch(item.chapterIndex, item.textOffset)}
+                >
+                  <span className="block truncate text-[11px] font-medium text-muted-foreground">
+                    {item.chapterTitle}
+                  </span>
+                  <span className="mt-0.5 block line-clamp-2 text-xs text-card-foreground">
+                    {item.before}
+                    <mark className="rounded bg-primary/20 px-0.5 text-foreground">{item.match}</mark>
+                    {item.after}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
   )
 }
 

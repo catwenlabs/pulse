@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/catwenlabs/pulse/internal/document"
 	"github.com/jackc/pgx/v5"
@@ -176,14 +177,17 @@ func (store *DocumentStore) SaveProgress(ctx context.Context, id document.ID, pr
 	return nil
 }
 
-// List returns document summaries, newest first. The optional search term
-// matches title, author, and full chapter content case-insensitively, so
-// book content is reachable from the same search box as the feed.
+// List returns document summaries, most recently read first (falling back to
+// newest imported). The optional search term matches title, author, and full
+// chapter content case-insensitively, so book content is reachable from the
+// same search box as the feed.
 func (store *DocumentStore) List(ctx context.Context, search string) ([]document.Summary, error) {
 	rows, err := store.pool.Query(ctx, `
-		SELECT d.id, d.identifier, d.title, d.author, COUNT(c.chapter_index)
+		SELECT d.id, d.identifier, d.title, d.author, COUNT(c.chapter_index),
+		       p.chapter_index, p.scroll_ratio, p.text_offset, p.updated_at
 		FROM documents d
 		LEFT JOIN document_chapters c ON c.document_id = d.id
+		LEFT JOIN document_progress p ON p.document_id = d.id
 		WHERE ($1 = ''
 			OR lower(d.title || ' ' || d.author) LIKE '%' || lower($1) || '%'
 			OR EXISTS (
@@ -191,8 +195,9 @@ func (store *DocumentStore) List(ctx context.Context, search string) ([]document
 				WHERE chapter.document_id = d.id
 				  AND lower(chapter.content_html) LIKE '%' || lower($1) || '%'
 			))
-		GROUP BY d.id, d.identifier, d.title, d.author
-		ORDER BY d.imported_at DESC
+		GROUP BY d.id, d.identifier, d.title, d.author,
+		         p.chapter_index, p.scroll_ratio, p.text_offset, p.updated_at
+		ORDER BY COALESCE(p.updated_at, d.imported_at) DESC, d.imported_at DESC
 	`, search)
 	if err != nil {
 		return nil, fmt.Errorf("list documents: %w", err)
@@ -201,8 +206,23 @@ func (store *DocumentStore) List(ctx context.Context, search string) ([]document
 	summaries := []document.Summary{}
 	for rows.Next() {
 		var summary document.Summary
-		if err := rows.Scan(&summary.ID, &summary.Identifier, &summary.Title, &summary.Author, &summary.ChapterCount); err != nil {
+		var progressChapter *int
+		var progressRatio *float64
+		var progressTextOffset *int
+		var lastReadAt *time.Time
+		if err := rows.Scan(
+			&summary.ID, &summary.Identifier, &summary.Title, &summary.Author, &summary.ChapterCount,
+			&progressChapter, &progressRatio, &progressTextOffset, &lastReadAt,
+		); err != nil {
 			return nil, fmt.Errorf("scan document summary: %w", err)
+		}
+		if progressChapter != nil && progressRatio != nil {
+			summary.Progress = &document.Progress{
+				ChapterIndex: *progressChapter,
+				ScrollRatio:  *progressRatio,
+				TextOffset:   progressTextOffset,
+			}
+			summary.LastReadAt = lastReadAt
 		}
 		summaries = append(summaries, summary)
 	}
@@ -354,13 +374,22 @@ func (store *DocumentStore) UpdateNoteText(ctx context.Context, noteID string, i
 	if err := input.Validate(); err != nil {
 		return document.Note{}, err
 	}
-	var note document.Note
-	row := store.pool.QueryRow(ctx, `
-		UPDATE document_notes SET note = $2
-		WHERE id = $1::uuid
-		RETURNING id, document_id, book_identifier, book_title, book_author,
-		       chapter_index, location, highlight, note, highlight_color, source, highlighted_at
-	`, noteID, strings.TrimSpace(input.Text))
+	var row pgx.Row
+	if input.Color != nil {
+		row = store.pool.QueryRow(ctx, `
+			UPDATE document_notes SET note = $2, highlight_color = $3
+			WHERE id = $1::uuid
+			RETURNING id, document_id, book_identifier, book_title, book_author,
+			       chapter_index, location, highlight, note, highlight_color, source, highlighted_at
+		`, noteID, strings.TrimSpace(input.Text), strings.TrimSpace(*input.Color))
+	} else {
+		row = store.pool.QueryRow(ctx, `
+			UPDATE document_notes SET note = $2
+			WHERE id = $1::uuid
+			RETURNING id, document_id, book_identifier, book_title, book_author,
+			       chapter_index, location, highlight, note, highlight_color, source, highlighted_at
+		`, noteID, strings.TrimSpace(input.Text))
+	}
 	note, err := scanNote(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return document.Note{}, document.ErrNotFound

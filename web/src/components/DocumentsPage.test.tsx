@@ -22,7 +22,7 @@ describe('DocumentsPage', () => {
   it('lists documents and opens one on click', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(
       JSON.stringify([
-        { id: 'doc-1', title: '人类简史', author: '尤瓦尔·赫拉利', chapter_count: 12 },
+        { id: 'doc-1', title: '人类简史', author: '尤瓦尔·赫拉利', chapter_count: 10, progress: { chapter_index: 4, scroll_ratio: 0.5 } },
         { id: 'doc-2', title: '笔记', chapter_count: 1 },
       ]),
       { status: 200 },
@@ -31,7 +31,8 @@ describe('DocumentsPage', () => {
 
     expect(await screen.findByText('人类简史')).toBeTruthy()
     expect(screen.getByText('尤瓦尔·赫拉利')).toBeTruthy()
-    expect(screen.getByText('12 章')).toBeTruthy()
+    expect(screen.getByText('10 章')).toBeTruthy()
+    expect(screen.getByText('已读 45%')).toBeTruthy()
 
     fireEvent.click(screen.getByText('人类简史'))
     expect(onOpen).toHaveBeenCalledWith('doc-1')

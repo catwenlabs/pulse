@@ -112,6 +112,13 @@ export function DocumentsPage({ onOpenDocument }: { onOpenDocument: (id: string)
   )
 }
 
+function computeProgressPercent(doc: DocumentSummary): number | null {
+  if (!doc.progress) return null
+  const chapters = Math.max(doc.chapter_count, 1)
+  const raw = ((doc.progress.chapter_index + doc.progress.scroll_ratio) / chapters) * 100
+  return Math.min(100, Math.max(0, Math.round(raw)))
+}
+
 function DocumentRow({
   document: doc,
   onOpen,
@@ -122,6 +129,7 @@ function DocumentRow({
   onDelete: () => void
 }) {
   const [confirming, setConfirming] = useState(false)
+  const percent = computeProgressPercent(doc)
   return (
     <li className="flex items-center">
       <button
@@ -132,6 +140,19 @@ function DocumentRow({
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{doc.title}</span>
           {doc.author && <span className="block truncate text-sm text-muted-foreground">{doc.author}</span>}
+          {percent !== null && (
+            <span className="mt-1.5 flex items-center gap-2">
+              <span className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
+                <span
+                  className="block h-full rounded-full bg-primary/70"
+                  style={{ width: `${percent}%` }}
+                />
+              </span>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                已读 {percent}%
+              </span>
+            </span>
+          )}
         </span>
         <span className="shrink-0 text-sm text-muted-foreground">{doc.chapter_count} 章</span>
       </button>

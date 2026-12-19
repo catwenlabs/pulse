@@ -1097,12 +1097,68 @@
   .document-content figcaption { color: var(--ink-secondary); font: 13px/1.6 var(--font-sans); }
   .document-content hr { margin: 2.2em auto; border: 0; border-top: 1px solid var(--border-subtle); }
 
+  .reader-surface[data-reader-theme="sepia"] {
+    background-color: #f6eedc;
+    color: #3b2f20;
+    --ink-primary: #3b2f20;
+    --ink-secondary: #6e5c45;
+    --border-subtle: rgba(92, 71, 43, 0.16);
+    --surface-subtle: rgba(92, 71, 43, 0.06);
+    --surface-code: rgba(92, 71, 43, 0.08);
+    --highlight-bg: rgba(234, 179, 8, 0.32);
+  }
+
+  .reader-surface[data-reader-theme="soft"] {
+    background-color: #eef0f2;
+    color: #26292e;
+    --ink-primary: #26292e;
+    --ink-secondary: #5a616c;
+    --border-subtle: rgba(38, 41, 46, 0.14);
+    --surface-subtle: rgba(38, 41, 46, 0.05);
+    --surface-code: rgba(38, 41, 46, 0.07);
+    --highlight-bg: rgba(234, 179, 8, 0.30);
+  }
+
+  .reader-surface[data-reader-theme="night"] {
+    background-color: #151618;
+    color: #d4d7dc;
+    --ink-primary: #d4d7dc;
+    --ink-secondary: #9096a1;
+    --border-subtle: rgba(212, 215, 220, 0.14);
+    --surface-subtle: rgba(212, 215, 220, 0.06);
+    --surface-code: rgba(212, 215, 220, 0.08);
+    --highlight-bg: rgba(234, 179, 8, 0.28);
+  }
+
   .document-content mark.document-highlight {
     color: inherit;
     background-color: var(--highlight-bg);
     border-radius: 3px;
+    cursor: pointer;
     box-decoration-break: clone;
     -webkit-box-decoration-break: clone;
+  }
+
+  .document-content mark.document-highlight[data-color="green"] {
+    background-color: rgba(34, 197, 94, 0.26);
+  }
+
+  .document-content mark.document-highlight[data-color="blue"] {
+    background-color: rgba(59, 130, 246, 0.26);
+  }
+
+  .document-content mark.document-highlight[data-color="pink"] {
+    background-color: rgba(236, 72, 153, 0.24);
+  }
+
+  .document-content mark.document-highlight[data-has-note="true"] {
+    text-decoration: underline dashed var(--ink-secondary);
+    text-underline-offset: 4px;
+    text-decoration-thickness: 1.5px;
+  }
+
+  .document-content img {
+    cursor: zoom-in;
   }
 
   .document-content pre {

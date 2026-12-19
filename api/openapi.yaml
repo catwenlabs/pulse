@@ -2801,6 +2801,11 @@ components:
           type: string
         chapter_count:
           type: integer
+        progress:
+          $ref: "#/components/schemas/DocumentProgress"
+        last_read_at:
+          type: string
+          format: date-time
     Document:
       type: object
       required: [id, title, chapters]
@@ -2870,6 +2875,9 @@ components:
         note:
           type: string
           maxLength: 10000
+        highlight_color:
+          type: string
+          maxLength: 32
     DocumentNote:
       type: object
       required: [id, chapter_index, highlight]
