@@ -159,6 +159,33 @@ describe('DocumentReaderPage', () => {
     expect(payload.scroll_ratio).toBeGreaterThanOrEqual(0)
     expect(payload.scroll_ratio).toBeLessThanOrEqual(1)
   })
+
+  it('toggles immersive chrome on body tap and hides toolbar when chrome is hidden', async () => {
+    const onToggleChrome = vi.fn()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(documentFixture), { status: 200 }),
+    ))
+    if (typeof Element.prototype.scrollIntoView !== 'function') {
+      Element.prototype.scrollIntoView = vi.fn()
+    }
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DocumentReaderPage documentID="doc-1" chromeVisible={false} onToggleChrome={onToggleChrome} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: '测试之书' })
+    const toolbarButton = screen.getByRole('button', { name: '阅读工具', hidden: true })
+    expect(toolbarButton.tabIndex).toBe(-1)
+    expect(toolbarButton.parentElement?.getAttribute('aria-hidden')).toBe('true')
+
+    fireEvent.click(screen.getByRole('link', { name: '下载原件' }))
+    expect(onToggleChrome).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByText('开头内容。'))
+    expect(onToggleChrome).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('highlighting', () => {

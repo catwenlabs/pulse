@@ -741,6 +741,12 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
   }
 
   const activeView = view
+  const [documentChromeVisible, setDocumentChromeVisible] = useState(false)
+  const isDocumentReaderMobile = isMobile && activeView === 'document-reader'
+  const showDocumentChrome = !isDocumentReaderMobile || documentChromeVisible || mobileNavigationOpen
+  useEffect(() => {
+    setDocumentChromeVisible(false)
+  }, [activeView, documentID])
   const isReaderView = activeView === 'unread' || activeView === 'inbox' || activeView === 'starred' || activeView === 'later'
   const isToolsView = activeView === 'tools'
     || activeView === 'ai-model'
@@ -1139,17 +1145,26 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
         className={cn(
           'col-start-2 h-dvh min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain bg-background p-0 [scrollbar-gutter:stable]',
           activeView !== 'sources' && activeView !== 'ai' && activeView !== 'story' && activeView !== 'settings' && activeView !== 'ai-model' && activeView !== 'ai-profiles' && activeView !== 'ai-conversations' && activeView !== 'bookmarklet' && activeView !== 'tools' && 'overflow-hidden',
-          !isReaderView && activeView !== 'sources' && activeView !== 'ai' && activeView !== 'story' && activeView !== 'settings' && activeView !== 'ai-model' && activeView !== 'ai-profiles' && activeView !== 'ai-conversations' && activeView !== 'bookmarklet' && activeView !== 'tools' && 'max-md:grid max-md:grid-rows-[auto_minmax(0,1fr)]',
-          isReaderView && 'max-md:block',
+          !isReaderView && !isDocumentReaderMobile && activeView !== 'sources' && activeView !== 'ai' && activeView !== 'story' && activeView !== 'settings' && activeView !== 'ai-model' && activeView !== 'ai-profiles' && activeView !== 'ai-conversations' && activeView !== 'bookmarklet' && activeView !== 'tools' && 'max-md:grid max-md:grid-rows-[auto_minmax(0,1fr)]',
+          (isReaderView || isDocumentReaderMobile) && 'max-md:block',
           (activeView === 'ai' || activeView === 'story') && 'max-md:block',
           activeView === 'sources' && 'px-[clamp(24px,4vw,56px)] py-9 max-md:px-0 max-md:py-0',
           (activeView === 'settings' || activeView === 'ai-model' || activeView === 'ai-profiles' || activeView === 'ai-conversations' || activeView === 'bookmarklet' || activeView === 'tools') && 'px-[clamp(24px,4vw,56px)] py-9 max-md:px-0 max-md:py-0',
-          'max-md:pb-[calc(3.5rem+env(safe-area-inset-bottom))]',
+          isDocumentReaderMobile ? 'max-md:pb-0' : 'max-md:pb-[calc(3.5rem+min(env(safe-area-inset-bottom),12px))]',
         )}
         inert={isMobile && mobileNavigationOpen ? true : undefined}
       >
         {isMobile && !isReaderView && (
-          <header className="max-md:sticky max-md:top-0 max-md:z-[7] max-md:grid max-md:min-h-[calc(52px+env(safe-area-inset-top))] max-md:grid-cols-[40px_minmax(0,1fr)_auto] max-md:items-center max-md:gap-1.5 max-md:border-b max-md:border-border max-md:bg-card/92 max-md:px-3.5 max-md:py-2 max-md:pt-[env(safe-area-inset-top)] max-md:shadow-[var(--shadow-bar)] max-md:backdrop-blur-xl">
+          <header
+            aria-hidden={isDocumentReaderMobile && !showDocumentChrome ? true : undefined}
+            className={cn(
+              'max-md:grid max-md:min-h-[calc(52px+env(safe-area-inset-top))] max-md:grid-cols-[40px_minmax(0,1fr)_auto] max-md:items-center max-md:gap-1.5 max-md:border-b max-md:border-border max-md:bg-card/92 max-md:px-3.5 max-md:py-2 max-md:pt-[env(safe-area-inset-top)] max-md:shadow-[var(--shadow-bar)] max-md:backdrop-blur-xl',
+              isDocumentReaderMobile
+                ? 'fixed inset-x-0 top-0 z-20 transition-[transform,opacity] duration-200 motion-reduce:transition-none'
+                : 'max-md:sticky max-md:top-0 max-md:z-[7]',
+              isDocumentReaderMobile && !showDocumentChrome && 'pointer-events-none -translate-y-full opacity-0',
+            )}
+          >
             <Button unstyled
               className="grid size-10 cursor-pointer content-center place-items-center rounded-lg border-0 bg-transparent px-[9px] text-foreground hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
               ref={mobileMenuButtonRef}
@@ -1294,7 +1309,11 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
         ) : activeView === 'documents' ? (
           <DocumentsPage onOpenDocument={(id) => { void navigate({ to: '/documents/$documentID', params: { documentID: id } }) }} />
         ) : activeView === 'document-reader' ? (
-          <DocumentReaderPage documentID={documentID} />
+          <DocumentReaderPage
+            documentID={documentID}
+            chromeVisible={showDocumentChrome}
+            onToggleChrome={isDocumentReaderMobile ? () => setDocumentChromeVisible((visible) => !visible) : undefined}
+          />
         ) : activeView === 'notes' ? (
           <NotesHubPage onOpenDocument={(id) => { void navigate({ to: '/documents/$documentID', params: { documentID: id } }) }} />
         ) : activeView === 'ai' ? (
@@ -1343,7 +1362,11 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
       {isMobile && (
         <nav
           aria-label="底部导航"
-          className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-border bg-card/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+          aria-hidden={isDocumentReaderMobile && !showDocumentChrome ? true : undefined}
+          className={cn(
+            'fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-border bg-card/92 pb-[min(env(safe-area-inset-bottom),12px)] backdrop-blur-xl transition-[transform,opacity] duration-200 motion-reduce:transition-none md:hidden',
+            isDocumentReaderMobile && !showDocumentChrome && 'pointer-events-none translate-y-full opacity-0',
+          )}
         >
           <Button
             unstyled

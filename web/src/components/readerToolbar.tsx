@@ -20,6 +20,7 @@ export interface ReaderTocChapter {
 }
 
 interface ReaderToolbarProps {
+  visible?: boolean
   chapters: readonly ReaderTocChapter[]
   onJumpToChapter: (chapterIndex: number) => void
   tool: ReaderToolView | null
@@ -42,6 +43,7 @@ interface ReaderToolbarProps {
 }
 
 export function ReaderToolbar({
+  visible = true,
   chapters,
   onJumpToChapter,
   tool,
@@ -82,7 +84,11 @@ export function ReaderToolbar({
   }, [open, onToolChange])
 
   return (
-    <div ref={rootRef} className="fixed bottom-6 right-6 z-30 max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] max-md:right-4">
+    <div
+      ref={rootRef}
+      aria-hidden={!visible ? true : undefined}
+      className={`fixed bottom-6 right-6 z-30 transition-[transform,opacity] duration-200 motion-reduce:transition-none max-md:bottom-[calc(4.5rem+min(env(safe-area-inset-bottom),12px))] max-md:right-4 ${visible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-4 opacity-0'}`}
+    >
       {tool === 'menu' && (
         <div
           role="menu"
@@ -178,6 +184,7 @@ export function ReaderToolbar({
         type="button"
         aria-label="阅读工具"
         aria-expanded={open}
+        tabIndex={visible ? 0 : -1}
         className="grid size-11 cursor-pointer place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-[0_8px_24px_rgba(32,29,23,.18)] transition-colors hover:bg-accent hover:text-primary-hover"
         onClick={() => onToolChange(open ? null : 'menu')}
       >

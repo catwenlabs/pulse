@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import { createDocumentNote, deleteDocumentNote, getDocument, listDocumentNotes, saveDocumentProgress, updateDocumentNote, type Document, type DocumentNote } from '../api'
@@ -13,10 +13,16 @@ const PROGRESS_SAVE_DELAY_MS = 1200
 // scrollport top — roughly the first line of readable text.
 const READING_ANCHOR_OFFSET_PX = 80
 
+interface DocumentReaderPageProps {
+  documentID: string
+  chromeVisible?: boolean
+  onToggleChrome?: () => void
+}
+
 // DocumentReaderPage renders one book as continuous scrolling chapters with a
 // chapter sidebar, restoring and persisting the reading position (chapter
 // index plus the scrolled fraction within it).
-export function DocumentReaderPage({ documentID }: { documentID: string }) {
+export function DocumentReaderPage({ documentID, chromeVisible = true, onToggleChrome }: DocumentReaderPageProps) {
   const documentQuery = useQuery({
     queryKey: ['documents', documentID],
     queryFn: () => getDocument(documentID),
@@ -29,10 +35,18 @@ export function DocumentReaderPage({ documentID }: { documentID: string }) {
   if (!doc) {
     return <p className="px-4 py-6 text-sm text-destructive">文档不存在</p>
   }
-  return <ReaderBody document={doc} />
+  return <ReaderBody document={doc} chromeVisible={chromeVisible} onToggleChrome={onToggleChrome} />
 }
 
-function ReaderBody({ document: doc }: { document: Document }) {
+function ReaderBody({
+  document: doc,
+  chromeVisible,
+  onToggleChrome,
+}: {
+  document: Document
+  chromeVisible: boolean
+  onToggleChrome?: () => void
+}) {
   const containerRef = useRef<HTMLDivElement>(null)
   const notesQuery = useQuery({
     queryKey: ['documents', doc.id, 'notes'],
@@ -137,8 +151,28 @@ function ReaderBody({ document: doc }: { document: Document }) {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastSavedRef = useRef('')
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const toolOpenOnPointerDownRef = useRef(false)
   const typographyControls = useReaderTypography()
   const contentStyle = useMemo(() => readerTypographyStyle(typographyControls.typography), [typographyControls.typography])
+
+  useEffect(() => {
+    if (!chromeVisible) setTool(null)
+  }, [chromeVisible])
+
+  const handleReaderClick = useCallback((event: MouseEvent<HTMLElement>) => {
+    if (!onToggleChrome) return
+    if (toolOpenOnPointerDownRef.current) {
+      toolOpenOnPointerDownRef.current = false
+      return
+    }
+    if (tool !== null) return
+    if (window.getSelection()?.toString().trim()) return
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('a, button, input, textarea, select, summary, [role="button"], [role="dialog"], [role="menu"], mark.document-highlight')) {
+      return
+    }
+    onToggleChrome()
+  }, [onToggleChrome, tool])
 
   const scrollToChapter = useCallback((index: number, block: ScrollLogicalPosition = 'start') => {
     sectionRefs.current.get(index)?.scrollIntoView({ block, behavior: 'auto' })
@@ -275,7 +309,11 @@ function ReaderBody({ document: doc }: { document: Document }) {
           ))}
         </ul>
       </aside>
-      <main className="min-w-0 flex-1 px-4 py-6 sm:px-8">
+      <main
+        className="min-w-0 flex-1 px-4 py-6 max-md:pt-[max(1.5rem,env(safe-area-inset-top))] max-md:pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-8"
+        onPointerDownCapture={() => { toolOpenOnPointerDownRef.current = tool !== null }}
+        onClick={handleReaderClick}
+      >
         <div className="mx-auto max-w-[720px]">
           <button
             type="button"
@@ -354,9 +392,10 @@ function ReaderBody({ document: doc }: { document: Document }) {
         </div>
       </main>
       <ReaderToolbar
+        visible={chromeVisible}
         chapters={chapters}
         onJumpToChapter={(index) => scrollToChapter(index)}
-        tool={tool}
+        tool={chromeVisible ? tool : null}
         onToolChange={setTool}
         typographyControls={typographyControls}
         notes={notes}
