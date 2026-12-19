@@ -96,14 +96,14 @@ func digestRequest(items []DigestStorySnapshot, maxTokens int) GenerateRequest {
 	prompt.WriteString(`JSON 结构必须是：{"overview":"直接概括本期核心趋势与焦点脉络的导语，不提及条数或筛选过程","themes":[{"title":"主题","summary":"主题说明","story_labels":["S1"]}],"priorities":[{"rank":1,"title":"优先阅读项","reason":"仅根据标题说明原因","story_labels":["S1"]}],"omitted_labels":[]}。`)
 	prompt.WriteString("\n未读 Story：\n")
 	for _, item := range items {
-		fmt.Fprintf(&prompt, "[%s] 标题：%s", item.Label, item.Title)
-		if item.SourceTitle != "" {
-			fmt.Fprintf(&prompt, "；来源：%s", item.SourceTitle)
-		}
+		writeCompactDigestItem(&prompt, item, false)
 		if item.SortTime != nil {
 			fmt.Fprintf(&prompt, "；时间：%s", item.SortTime.Format("2006-01-02 15:04"))
 		}
-		fmt.Fprintf(&prompt, "；Entry 数：%d；来源数：%d\n", item.EntryCount, item.SourceCount)
+		if item.EntryCount > 1 {
+			fmt.Fprintf(&prompt, "；Entry 数：%d", item.EntryCount)
+		}
+		prompt.WriteByte('\n')
 	}
 	if maxTokens <= 0 {
 		maxTokens = defaultDigestMaxTokens

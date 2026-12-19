@@ -7,15 +7,17 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
 	singlePassDigestLimit     = 100
-	digestMapBatchSize        = 80
-	digestMapPickLimit        = 8
-	digestMapConcurrency      = 4
-	digestReduceMaxCandidates = 80
+	digestMapBatchSize        = 140
+	digestMapPickLimit        = 5
+	digestMapConcurrency      = 6
+	digestReduceMaxCandidates = 40
 	digestTargetPriorities    = 20
+	digestCallTimeout         = 75 * time.Second
 )
 
 type scoredDigestItem struct {
@@ -24,6 +26,12 @@ type scoredDigestItem struct {
 	EffectiveScore float64
 	Reason         string
 	Order          int
+}
+
+func generateWithTimeout(ctx context.Context, provider Provider, request GenerateRequest) (GenerateResponse, error) {
+	callCtx, cancel := context.WithTimeout(ctx, digestCallTimeout)
+	defer cancel()
+	return provider.Generate(callCtx, request)
 }
 
 // generateWithRepair invokes the provider and validates the parsed output. When
@@ -36,7 +44,7 @@ func generateWithRepair[T any](
 	parse func(string) (T, error),
 ) (T, error) {
 	var zero T
-	response, err := provider.Generate(ctx, request)
+	response, err := generateWithTimeout(ctx, provider, request)
 	if err != nil {
 		return zero, err
 	}
@@ -57,7 +65,7 @@ func generateWithRepair[T any](
 			),
 		},
 	)
-	repairedResp, repairGenErr := provider.Generate(ctx, repairReq)
+	repairedResp, repairGenErr := generateWithTimeout(ctx, provider, repairReq)
 	if repairGenErr != nil {
 		return zero, parseErr
 	}
@@ -156,9 +164,18 @@ func runMapReduceDigest(
 	}
 
 	reduceReq := reduceDigestRequest(len(items), finalists, maxTokens)
-	result, err := generateWithRepair(ctx, provider, reduceReq, func(content string) (GeneratedDigest, error) {
-		return parseDigest(content, finalistItems)
-	})
+	var result GeneratedDigest
+	var err error
+	// Retry Reduce once on transient provider failure so completed Map batches
+	// are not discarded and re-run from scratch.
+	for attempt := 0; attempt < 2; attempt++ {
+		result, err = generateWithRepair(ctx, provider, reduceReq, func(content string) (GeneratedDigest, error) {
+			return parseDigest(content, finalistItems)
+		})
+		if err == nil || ctx.Err() != nil {
+			break
+		}
+	}
 	if err != nil {
 		return GeneratedDigest{}, fmt.Errorf("reduce Digest: %w", err)
 	}
@@ -295,6 +312,19 @@ func balanceMapCandidates(candidates []scoredDigestItem, maxCandidates int) []sc
 	return selected
 }
 
+func writeCompactDigestItem(prompt *strings.Builder, item DigestStorySnapshot, includeProfile bool) {
+	fmt.Fprintf(prompt, "[%s] %s", item.Label, item.Title)
+	if includeProfile && item.Profile != "" && item.Profile != ProfileGeneral {
+		fmt.Fprintf(prompt, "；分类：%s", profileDisplayName(item.Profile))
+	}
+	if sourceTitle := strings.TrimSpace(item.SourceTitle); sourceTitle != "" && sourceTitle != strings.TrimSpace(item.Title) {
+		fmt.Fprintf(prompt, "；来源：%s", sourceTitle)
+	}
+	if item.SourceCount > 1 {
+		fmt.Fprintf(prompt, "；来源数：%d", item.SourceCount)
+	}
+}
+
 func mapDigestBatchRequest(items []DigestStorySnapshot, maxPicks int) GenerateRequest {
 	var prompt strings.Builder
 	fmt.Fprintf(&prompt, "请从下面 %d 条未读 Story 标题中初筛出最值得优先阅读的最多 %d 条高价值候选。\n", len(items), maxPicks)
@@ -304,19 +334,15 @@ func mapDigestBatchRequest(items []DigestStorySnapshot, maxPicks int) GenerateRe
 	prompt.WriteString(`JSON 结构必须是：{"picks":[{"label":"S1","score":8.5,"reason":"一句话说明为什么值得看"}]}。`)
 	prompt.WriteString("\n待筛选 Story：\n")
 	for _, item := range items {
-		profileName := profileDisplayName(item.Profile)
-		fmt.Fprintf(&prompt, "[%s] 标题：%s；分类：%s", item.Label, item.Title, profileName)
-		if item.SourceTitle != "" {
-			fmt.Fprintf(&prompt, "；来源：%s", item.SourceTitle)
-		}
-		fmt.Fprintf(&prompt, "；来源数：%d\n", item.SourceCount)
+		writeCompactDigestItem(&prompt, item, true)
+		prompt.WriteByte('\n')
 	}
 	return GenerateRequest{
 		Messages: []Message{
 			{Role: "system", Content: "你是 Pulse 的新闻初筛编辑。冷静克制，只挑选真正高价值的重点条目，输出严格 JSON。"},
 			{Role: "user", Content: prompt.String()},
 		},
-		MaxTokens: 1200,
+		MaxTokens: 800,
 		JSONMode:  true,
 	}
 }
@@ -388,18 +414,15 @@ func reduceDigestRequest(totalScanned int, finalists []scoredDigestItem, maxToke
 	prompt.WriteString("\n初筛候选 Story：\n")
 	for _, candidate := range finalists {
 		item := candidate.Item
-		fmt.Fprintf(&prompt, "[%s] 标题：%s；分类：%s", item.Label, item.Title, profileDisplayName(item.Profile))
-		if item.SourceTitle != "" {
-			fmt.Fprintf(&prompt, "；来源：%s", item.SourceTitle)
-		}
+		writeCompactDigestItem(&prompt, item, true)
 		if item.SortTime != nil {
 			fmt.Fprintf(&prompt, "；时间：%s", item.SortTime.Format("2006-01-02 15:04"))
 		}
-		fmt.Fprintf(&prompt, "；来源数：%d；初筛分：%.1f", item.SourceCount, candidate.Score)
+		fmt.Fprintf(&prompt, "；初筛分：%.1f", candidate.Score)
 		if candidate.Reason != "" {
 			fmt.Fprintf(&prompt, "；初筛理由：%s", candidate.Reason)
 		}
-		prompt.WriteString("\n")
+		prompt.WriteByte('\n')
 	}
 	if maxTokens <= 0 {
 		maxTokens = defaultDigestMaxTokens

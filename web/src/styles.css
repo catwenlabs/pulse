@@ -317,7 +317,36 @@
   }
 
   .ai-history-scroll-list {
-    @apply min-h-0 flex-1 overflow-y-auto;
+    @apply min-h-0 flex-1 overflow-y-auto pr-1;
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .ai-history-scroll-list:hover {
+    scrollbar-color: var(--border-input) transparent;
+  }
+
+  .ai-history-scroll-list::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+
+  .ai-history-scroll-list::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .ai-history-scroll-list::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background-color: transparent;
+    transition: background-color 150ms ease;
+  }
+
+  .ai-history-scroll-list:hover::-webkit-scrollbar-thumb {
+    background-color: var(--border-input);
+  }
+
+  .ai-history-scroll-list::-webkit-scrollbar-thumb:hover {
+    background-color: var(--ink-tertiary);
   }
 
   .ai-panel-heading {

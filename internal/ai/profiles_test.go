@@ -135,9 +135,9 @@ func TestRunMapReduceDigestCondensesLargeBacklog(t *testing.T) {
 			body, _ := json.Marshal(map[string]any{"picks": picks})
 			return GenerateResponse{Content: string(body), Model: "test"}, nil
 		}
-		// Reduce pass: pick S1 and S81.
+		// Reduce pass: pick S1 and S141.
 		return GenerateResponse{
-			Content: `{"overview":"从 150 条中浓缩出核心重点","themes":[{"title":"核心主题","summary":"重点汇总","story_labels":["S1","S81"]}],"priorities":[{"rank":1,"title":"重点一","reason":"多源关注","story_labels":["S1"]},{"rank":2,"title":"重点二","reason":"工程深度","story_labels":["S81"]}],"omitted_labels":[]}`,
+			Content: `{"overview":"从 150 条中浓缩出核心重点","themes":[{"title":"核心主题","summary":"重点汇总","story_labels":["S1","S141"]}],"priorities":[{"rank":1,"title":"重点一","reason":"多源关注","story_labels":["S1"]},{"rank":2,"title":"重点二","reason":"工程深度","story_labels":["S141"]}],"omitted_labels":[]}`,
 			Model:   "test",
 		}, nil
 	})
@@ -146,12 +146,77 @@ func TestRunMapReduceDigestCondensesLargeBacklog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runMapReduceDigest() error = %v", err)
 	}
-	// 150 items with batch size 80 => 2 map calls + 1 reduce call = 3 calls.
+	// 150 items with batch size 140 => 2 map calls + 1 reduce call = 3 calls.
 	if calls.Load() != 3 {
 		t.Fatalf("provider calls = %d, want 3", calls.Load())
 	}
 	if len(result.Priorities) != 2 {
 		t.Fatalf("priorities count = %d, want 2", len(result.Priorities))
+	}
+}
+
+func TestMapDigestBatchRequestOmitsRedundantFields(t *testing.T) {
+	req := mapDigestBatchRequest([]DigestStorySnapshot{
+		{Label: "S1", Title: "Same Title", SourceTitle: "Same Title", Profile: ProfileGeneral, SourceCount: 1},
+		{Label: "S2", Title: "Release", SourceTitle: "Blog", Profile: ProfileTechNews, SourceCount: 3},
+	}, 5)
+	user := req.Messages[1].Content
+	if strings.Contains(user, "来源：Same Title") {
+		t.Fatalf("prompt should omit duplicate SourceTitle: %s", user)
+	}
+	if strings.Contains(user, "分类：通用摘要") {
+		t.Fatalf("prompt should omit default general profile: %s", user)
+	}
+	if strings.Contains(user, "来源数：1") {
+		t.Fatalf("prompt should omit default SourceCount=1: %s", user)
+	}
+	if !strings.Contains(user, "来源：Blog") || !strings.Contains(user, "来源数：3") {
+		t.Fatalf("prompt should keep non-default metadata: %s", user)
+	}
+}
+
+func TestRunMapReduceDigestRetriesReduceWithoutRerunningMap(t *testing.T) {
+	items := make([]DigestStorySnapshot, 150)
+	for i := range items {
+		items[i] = DigestStorySnapshot{
+			Label:       fmt.Sprintf("S%d", i+1),
+			StoryID:     fmt.Sprintf("story-%d", i+1),
+			Title:       fmt.Sprintf("Item %d", i+1),
+			SourceCount: 1,
+		}
+	}
+
+	var mapCalls, reduceCalls atomic.Int32
+	provider := funcProvider(func(_ context.Context, req GenerateRequest) (GenerateResponse, error) {
+		user := req.Messages[len(req.Messages)-1].Content
+		if strings.Contains(user, "待筛选 Story") {
+			mapCalls.Add(1)
+			label := "S1"
+			if strings.Contains(user, "[S141]") {
+				label = "S141"
+			}
+			body, _ := json.Marshal(map[string]any{
+				"picks": []map[string]any{{"label": label, "score": 8.5, "reason": "重点"}},
+			})
+			return GenerateResponse{Content: string(body), Model: "test"}, nil
+		}
+		if reduceCalls.Add(1) == 1 {
+			return GenerateResponse{}, fmt.Errorf("upstream 500")
+		}
+		return GenerateResponse{
+			Content: `{"overview":"核心脉络","themes":[{"title":"主题","summary":"说明","story_labels":["S1"]}],"priorities":[{"rank":1,"title":"重点一","reason":"值得看","story_labels":["S1"]}],"omitted_labels":[]}`,
+			Model:   "test",
+		}, nil
+	})
+
+	if _, err := runMapReduceDigest(context.Background(), provider, items, 4096); err != nil {
+		t.Fatalf("runMapReduceDigest() error = %v", err)
+	}
+	if mapCalls.Load() != 2 {
+		t.Fatalf("map calls = %d, want 2 (must not re-run map on reduce retry)", mapCalls.Load())
+	}
+	if reduceCalls.Load() != 2 {
+		t.Fatalf("reduce calls = %d, want 2", reduceCalls.Load())
 	}
 }
 
