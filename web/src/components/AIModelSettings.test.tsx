@@ -68,4 +68,61 @@ describe('AIModelSettings', () => {
     expect(await screen.findByText('AI 模型配置已保存并立即生效。')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/ai/settings', expect.objectContaining({ method: 'PUT' }))
   })
+
+  it('applies SiliconFlow embedding preset, tests connectivity, saves, and disables', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/v1/ai/settings') {
+        return jsonResponse({
+          provider: 'disabled',
+          base_url: '',
+          model: '',
+          disable_thinking: false,
+          has_api_key: false,
+          master_key_configured: true,
+          source: 'default',
+        })
+      }
+      if (url === '/api/v1/ai/embedding-settings' && (!init || !init.method || init.method === 'GET')) {
+        return jsonResponse({
+          provider: 'disabled',
+          base_url: '',
+          model: '',
+          has_api_key: false,
+          master_key_configured: true,
+          source: 'default',
+        })
+      }
+      if (url === '/api/v1/ai/embedding-settings/test' && init?.method === 'POST') {
+        return jsonResponse({ ok: true, model: 'BAAI/bge-m3', dimensions: 1024, latency_ms: 88 })
+      }
+      if (url === '/api/v1/ai/embedding-settings' && init?.method === 'PUT') {
+        return jsonResponse({
+          provider: 'openai-compatible',
+          base_url: 'https://api.siliconflow.cn/v1',
+          model: 'BAAI/bge-m3',
+          has_api_key: true,
+          master_key_configured: true,
+          source: 'database',
+        })
+      }
+      return jsonResponse({}, 404)
+    })
+
+    renderSettings()
+    fireEvent.click(await screen.findByRole('button', { name: '硅基流动 (bge-m3)' }))
+    fireEvent.change(screen.getByPlaceholderText(/BAAI\/bge-m3/), { target: { value: 'BAAI/bge-m3' } })
+    fireEvent.change(screen.getByPlaceholderText(/siliconflow/), { target: { value: 'https://api.siliconflow.cn/v1' } })
+    fireEvent.change(screen.getByPlaceholderText('输入 Embedding API Key'), { target: { value: 'sk-embed' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
+    expect(await screen.findByText(/维度 1024/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '保存 Embedding 配置' }))
+    expect(await screen.findByText('Embedding 配置已保存并立即生效。')).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByLabelText('清除已保存的 Embedding API Key'))
+    fireEvent.change(screen.getByLabelText('Embedding 模式'), { target: { value: 'disabled' } })
+    expect(screen.getByPlaceholderText(/BAAI\/bge-m3/)).toBeDisabled()
+  })
 })
