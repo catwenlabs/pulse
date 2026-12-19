@@ -66,6 +66,7 @@ export function DigestPage({ digestID = '', onSelectDigest }: { digestID?: strin
       void queryClient.invalidateQueries({ queryKey: queryKeys.readerRoot })
       void queryClient.invalidateQueries({ queryKey: queryKeys.sources })
       void queryClient.invalidateQueries({ queryKey: queryKeys.storyRoot })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.digest(variables.digestID) })
       setMarkedDigestID(variables.digestID)
     },
   })
@@ -97,7 +98,7 @@ export function DigestPage({ digestID = '', onSelectDigest }: { digestID?: strin
         ? '重试检查'
         : preview.matching_stories === 0
           ? '没有未读 Story'
-          : '生成AI追更'
+          : '生成 AI 简报'
   const digestActionDisabled = previewQuery.isPending
     || (previewQuery.error ? false : createMutation.isPending || !previewReady)
 
@@ -113,8 +114,8 @@ export function DigestPage({ digestID = '', onSelectDigest }: { digestID?: strin
     <div className="ai-page" ref={pageRef}>
       <header className="ai-page-header">
         <div className="ai-page-header-copy">
-          <p className="ai-eyebrow ai-eyebrow-with-icon"><Sparkles size={14} aria-hidden="true" />AI CATCH-UP</p>
-          <h1>AI 追更</h1>
+          <p className="ai-eyebrow ai-eyebrow-with-icon"><Sparkles size={14} aria-hidden="true" />AI DIGEST</p>
+          <h1>AI 简报</h1>
           <p className={`ai-page-subtitle ${previewQuery.error ? 'ai-page-subtitle-error' : ''}`} aria-live="polite" role={previewQuery.error ? 'alert' : undefined}>
             {formatDigestSubtitle(preview, previewQuery.isPending, previewQuery.error)}
           </p>
@@ -160,6 +161,13 @@ export function DigestPage({ digestID = '', onSelectDigest }: { digestID?: strin
   )
 }
 
+function digestDisplayTitle(digest: Pick<Digest, 'title' | 'story_count' | 'status'>): string {
+  const title = digest.title?.trim()
+  if (title) return title
+  if (isActiveStatus(digest.status)) return `正在生成简报（${digest.story_count} 条）`
+  return `${digest.story_count} 条未读简报`
+}
+
 // Renders the digest history list inside the shared middle rail panel, so the
 // AI catch-up view follows the same three-column layout as the reader and the
 // settings menu. Selection is lifted to the parent (URL or App state); the
@@ -175,7 +183,7 @@ export function DigestHistoryPanel({ digestID, onSelect }: { digestID: string; o
   return (
     <>
       <div className="ai-panel-heading">
-        <p className="m-0 text-sm font-semibold text-foreground md:text-base" id="digest-history-label">历史追更</p>
+        <p className="m-0 text-sm font-semibold text-foreground md:text-base" id="digest-history-label">历史简报</p>
         <span className="ai-panel-heading-count"><strong>{digests.length}</strong> 份</span>
       </div>
       {digestsQuery.isPending && <p className="ai-state">正在加载历史记录…</p>}
@@ -188,7 +196,7 @@ export function DigestHistoryPanel({ digestID, onSelect }: { digestID: string; o
       {!digestsQuery.isPending && !digestsQuery.error && digests.length === 0 && (
         <div className="ai-empty-state">
           <span className="ai-empty-icon" aria-hidden="true"><Sparkles size={20} /></span>
-          <p>还没有追更摘要。生成一份，稍后可以回来查看。</p>
+          <p>还没有 AI 简报。生成一份，稍后可以回来查看。</p>
         </div>
       )}
       <div className="ai-history-list ai-history-scroll-list">
@@ -202,10 +210,10 @@ export function DigestHistoryPanel({ digestID, onSelect }: { digestID: string; o
           >
             <span className="ai-history-panel-item-main">
               <span className={`ai-status-dot ai-status-${digest.status}`} aria-hidden="true" />
-              <span className="ai-history-panel-item-title">{digest.story_count} 个未读 Story</span>
+              <span className="ai-history-panel-item-title">{digestDisplayTitle(digest)}</span>
               <span className="ai-history-panel-item-status">{statusLabels[digest.status] ?? digest.status}</span>
             </span>
-            <span className="ai-history-panel-item-meta">{formatScopeRange(digest) || '全部未读'} · {formatDate(digest.created_at)}</span>
+            <span className="ai-history-panel-item-meta">{digest.story_count} 条 · {formatScopeRange(digest) || '全部未读'} · {formatDate(digest.created_at)}</span>
           </button>
         ))}
       </div>
@@ -257,7 +265,7 @@ function DigestResult({
       <section className="ai-result-card" aria-live="polite" role="status">
         <div className="ai-loading-state">
           <span className="ai-loading-icon" aria-hidden="true"><Loader2 size={22} className="animate-spin motion-reduce:animate-none" /></span>
-          <strong>正在加载追更摘要</strong>
+          <strong>正在加载简报摘要</strong>
           <p>正在取回标题级速览结果，请稍候。</p>
         </div>
       </section>
@@ -267,7 +275,7 @@ function DigestResult({
     return (
       <section className="ai-result-card" role="alert">
         <div className="ai-loading-state ai-error">
-          <strong>暂时无法加载这份追更</strong>
+          <strong>暂时无法加载这份简报</strong>
           <p>{error.message}</p>
           {onRetry && <Button variant="secondary" size="sm" onClick={onRetry}>重试加载</Button>}
         </div>
@@ -279,7 +287,7 @@ function DigestResult({
       <section className="ai-result-card">
         <div className="ai-empty-result">
           <span className="ai-empty-icon" aria-hidden="true"><FileText size={20} /></span>
-          <strong>选择一份历史追更</strong>
+          <strong>选择一份历史简报</strong>
           <p>标题级整理结果会显示在这里。</p>
         </div>
       </section>
@@ -290,6 +298,9 @@ function DigestResult({
   const storyByID = new Map(stories.map((story) => [story.story_id, story]))
   const processing = isActiveStatus(digest.status)
   const readableStories = stories.filter((story) => story.available && story.story_id)
+  const unreadStories = readableStories.filter((story) => !story.read)
+  const allStoriesRead = readableStories.length > 0 && unreadStories.length === 0
+  const isMarkedRead = markReadDone || allStoriesRead
   const canMarkRead = !refreshing
     && !processing
     && (digest.status === 'completed' || digest.status === 'partial')
@@ -347,13 +358,14 @@ function DigestResult({
         <div className="ai-card-heading-title">
           <span className="ai-card-icon ai-card-icon-result" aria-hidden="true"><FileText size={18} /></span>
           <div>
-            <p className="ai-eyebrow">CATCH-UP DIGEST</p>
-            <h2 id="digest-result-title">{digest.story_count} 个未读 Story</h2>
+            <p className="ai-eyebrow">AI DIGEST</p>
+            <h2 id="digest-result-title">{digestDisplayTitle(digest)}</h2>
           </div>
         </div>
         <span className={`ai-status ai-status-${digest.status}`}>{statusLabels[digest.status] ?? digest.status}</span>
       </header>
       <div className="ai-result-meta">
+        <span>{digest.story_count} 条 Story</span>
         <span>{formatDate(digest.created_at)}</span>
         <span>{digest.provider || 'OpenAI-compatible'}{digest.model ? ` / ${digest.model}` : ''}</span>
       </div>
@@ -363,17 +375,31 @@ function DigestResult({
       {canMarkRead && (
         <>
           <div className="ai-result-actions">
-            <p className="ai-result-actions-copy">摘要中的 {readableStories.length} 个 Story 可以统一处理阅读状态。</p>
+            <p className="ai-result-actions-copy">
+              {isMarkedRead
+                ? `简报中的 ${readableStories.length} 个 Story 已全部标为已读。`
+                : unreadStories.length < readableStories.length
+                  ? `简报中的 ${readableStories.length} 个 Story 还有 ${unreadStories.length} 个未读。`
+                  : `简报中的 ${readableStories.length} 个 Story 可以统一处理阅读状态。`}
+            </p>
             <Button
               variant="secondary"
               size="sm"
-              disabled={markReadPending || markReadDone}
+              disabled={markReadPending || isMarkedRead}
               onClick={() => onMarkRead?.(digest.id)}
             >
               {markReadPending
                 ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 : <CheckCircle2 className="size-4" aria-hidden="true" />}
-              <span>{markReadPending ? '正在标记已读…' : markReadDone ? '相关 Story 已标为已读' : `将 ${readableStories.length} 个 Story 标记为已读`}</span>
+              <span>
+                {markReadPending
+                  ? '正在标记已读…'
+                  : isMarkedRead
+                    ? '相关 Story 已标为已读'
+                    : unreadStories.length < readableStories.length
+                      ? `将剩余 ${unreadStories.length} 个未读 Story 标记为已读`
+                      : `将 ${unreadStories.length} 个 Story 标记为已读`}
+              </span>
             </Button>
           </div>
           {markReadError && <p className="ai-result-action-error" role="alert">{markReadError.message}</p>}

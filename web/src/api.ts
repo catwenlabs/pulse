@@ -298,6 +298,7 @@ export interface DigestStory {
   entry_count: number
   source_count: number
   available: boolean
+  read?: boolean
   source_title?: string
   sort_time?: string
 }
@@ -313,6 +314,7 @@ export interface Digest {
   id: string
   status: Exclude<AIArtifactStatus, 'not_requested' | 'stale' | 'unavailable'>
   mode: 'catch_up'
+  title?: string
   story_count: number
   start_at?: string
   end_at?: string

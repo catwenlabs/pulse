@@ -1,0 +1,2 @@
+ALTER TABLE ai_digests
+    ADD COLUMN IF NOT EXISTS title text NOT NULL DEFAULT '';

@@ -245,6 +245,7 @@ type DigestStory struct {
 	EntryCount  int        `json:"entry_count"`
 	SourceCount int        `json:"source_count"`
 	Available   bool       `json:"available"`
+	Read        bool       `json:"read,omitempty"`
 	SourceTitle string     `json:"source_title,omitempty"`
 	SortTime    *time.Time `json:"sort_time,omitempty"`
 }
@@ -260,6 +261,7 @@ type Digest struct {
 	ID               string           `json:"id"`
 	Status           ArtifactStatus   `json:"status"`
 	Mode             string           `json:"mode"`
+	Title            string           `json:"title,omitempty"`
 	StoryCount       int              `json:"story_count"`
 	StartAt          *time.Time       `json:"start_at,omitempty"`
 	EndAt            *time.Time       `json:"end_at,omitempty"`
@@ -299,6 +301,7 @@ type GeneratedDigestPriority struct {
 }
 
 type GeneratedDigest struct {
+	Title         string
 	Overview      string
 	Themes        []GeneratedDigestTheme
 	Priorities    []GeneratedDigestPriority

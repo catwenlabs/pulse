@@ -408,9 +408,10 @@ func reduceDigestRequest(totalScanned int, finalists []scoredDigestItem, maxToke
 		digestTargetPriorities,
 		digestTargetPriorities,
 	)
+	prompt.WriteString("title 必须是用 10-24 个字高度概括本期核心主题的简报标题（如「AI 编程工具密集更新与开源模型动态」），禁止出现“XX条未读”“AI简报”等数量或模板套话。\n")
 	prompt.WriteString("overview 必须直接概括本期最核心的行业趋势、焦点事件与脉络（2-3 句话），像专业主编的开篇导语；禁止出现“从大量未读中筛选出约20条”“本简报为您精选”等提及筛选数量、筛选过程或元说明的套话。\n")
 	prompt.WriteString("返回严格 JSON，不要 Markdown，不要添加 JSON 以外的文字。\n")
-	prompt.WriteString(`JSON 结构必须是：{"overview":"直接概括本期核心趋势与焦点脉络的导语，不提及条数或筛选过程","themes":[{"title":"主题","summary":"主题说明","story_labels":["S1"]}],"priorities":[{"rank":1,"title":"优先阅读项","reason":"仅根据标题说明推荐理由","story_labels":["S1"]}],"omitted_labels":[]}。`)
+	prompt.WriteString(`JSON 结构必须是：{"title":"10-24字概括本期核心主题的简报标题","overview":"直接概括本期核心趋势与焦点脉络的导语，不提及条数或筛选过程","themes":[{"title":"主题","summary":"主题说明","story_labels":["S1"]}],"priorities":[{"rank":1,"title":"优先阅读项","reason":"仅根据标题说明推荐理由","story_labels":["S1"]}],"omitted_labels":[]}。`)
 	prompt.WriteString("\n初筛候选 Story：\n")
 	for _, candidate := range finalists {
 		item := candidate.Item

@@ -56,7 +56,7 @@ describe('DigestPage', () => {
 
     renderWithQueryClient(<DigestHarness />)
 
-    const historyItems = await screen.findAllByRole('button', { name: /个未读 Story/ })
+    const historyItems = await screen.findAllByRole('button', { name: /条未读简报/ })
     expect(historyItems).toHaveLength(digests.length)
     const historyScrollRegion = document.querySelector('.ai-history-list')!
     expect(historyScrollRegion).toHaveClass('ai-history-scroll-list')
@@ -91,17 +91,17 @@ describe('DigestPage', () => {
 
     // The most recent digest is selected by default; the initial '' → id
     // transition already fired, so only user-driven switches count from here.
-    expect(await screen.findByRole('heading', { name: '1 个未读 Story' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '1 条未读简报' })).toBeInTheDocument()
     scrollTo.mockClear()
 
-    fireEvent.click(screen.getByRole('button', { name: /2 个未读 Story/ }))
-    expect(await screen.findByRole('heading', { name: '2 个未读 Story' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /2 条未读简报/ }))
+    expect(await screen.findByRole('heading', { name: '2 条未读简报' })).toBeInTheDocument()
     expect(scrollTo).toHaveBeenCalledWith({ top: 0 })
     expect((scrollTo.mock.contexts.at(-1) as HTMLElement | undefined)?.tagName).toBe('MAIN')
 
     // Re-clicking the already-selected digest must not scroll again.
     scrollTo.mockClear()
-    fireEvent.click(screen.getByRole('button', { name: /2 个未读 Story/ }))
+    fireEvent.click(screen.getByRole('button', { name: /2 条未读简报/ }))
     expect(scrollTo).not.toHaveBeenCalled()
   })
 
@@ -180,7 +180,7 @@ describe('DigestPage', () => {
     })))
     expect(await screen.findByRole('button', { name: '相关 Story 已标为已读', hidden: true })).toBeDisabled()
 
-    fireEvent.click(screen.getByRole('button', { name: '生成AI追更' }))
+    fireEvent.click(screen.getByRole('button', { name: '生成 AI 简报' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/digests', expect.objectContaining({
       method: 'POST',
       body: expect.stringContaining('"max_stories":100'),
@@ -213,7 +213,7 @@ describe('DigestPage', () => {
 
     renderWithQueryClient(<DigestPage />)
 
-    const generateButton = await screen.findByRole('button', { name: '生成AI追更' })
+    const generateButton = await screen.findByRole('button', { name: '生成 AI 简报' })
     expect(generateButton).toBeEnabled()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
@@ -249,7 +249,7 @@ describe('DigestPage', () => {
     expect(screen.queryByRole('dialog', { name: '设置追更范围' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('最多 Story（可选）')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '生成AI追更' }))
+    fireEvent.click(screen.getByRole('button', { name: '生成 AI 简报' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/digests', expect.objectContaining({
       method: 'POST',
       body: '{"order":"oldest"}',
@@ -277,7 +277,7 @@ describe('DigestPage', () => {
 
     renderWithQueryClient(<DigestHarness />)
 
-    const action = await screen.findByRole('button', { name: '生成AI追更' })
+    const action = await screen.findByRole('button', { name: '生成 AI 简报' })
     expect(action).toHaveClass('min-w-[148px]')
     expect(action).toHaveClass('cursor-pointer')
     fireEvent.click(action)
@@ -315,12 +315,12 @@ describe('DigestPage', () => {
     const { container } = renderWithQueryClient(<main><DigestHarness /></main>)
 
     expect(await screen.findByText('第一份摘要仍然可见。')).toBeInTheDocument()
-    const historyItems = screen.getAllByRole('button', { name: /1 个未读 Story/ })
+    const historyItems = screen.getAllByRole('button', { name: /1 条未读简报/ })
     fireEvent.click(historyItems[1])
 
     expect(screen.getByText('第一份摘要仍然可见。')).toBeInTheDocument()
     expect(screen.getByText('正在更新摘要…')).toBeInTheDocument()
-    expect(screen.queryByText('正在加载追更摘要')).not.toBeInTheDocument()
+    expect(screen.queryByText('正在加载简报摘要')).not.toBeInTheDocument()
 
     releaseSecond?.(new Response(JSON.stringify(secondDigest), { status: 200 }))
     expect(await screen.findByText('第二份摘要已经更新。')).toBeInTheDocument()
@@ -354,7 +354,7 @@ describe('DigestPage', () => {
 
     renderWithQueryClient(<DigestHarness />)
 
-    const historyItem = await screen.findByRole('button', { name: /1 个未读 Story/ })
+    const historyItem = await screen.findByRole('button', { name: /正在生成简报（1 条）/ })
     expect(within(historyItem).getByText('生成中')).toBeInTheDocument()
     await waitFor(() => expect(within(historyItem).getByText('已完成')).toBeInTheDocument(), { timeout: 4000 })
     expect(listCalls).toBeGreaterThan(1)

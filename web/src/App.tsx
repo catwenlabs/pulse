@@ -804,7 +804,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
         : activeView === 'later'
           ? '稍后阅读'
           : activeView === 'ai'
-              ? 'AI 追更'
+              ? 'AI 简报'
               : activeView === 'documents'
                 ? '文档库'
                 : activeView === 'document-reader'
@@ -1087,7 +1087,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
         ) : (
           <>
             <nav className="grid min-h-0 content-start gap-1 overflow-y-auto px-2 py-3 md:col-start-1 md:row-start-2" aria-label="主导航">
-              <Link className={navItemClass(activeView === 'ai', 'min-h-[54px] flex-col justify-center gap-1 px-1 text-[10px] leading-none')} to="/digests" onClick={() => closeMobileNavigation()}><NavIcon name="ai" />AI 追更</Link>
+              <Link className={navItemClass(activeView === 'ai', 'min-h-[54px] flex-col justify-center gap-1 px-1 text-[10px] leading-none')} to="/digests" onClick={() => closeMobileNavigation()}><NavIcon name="ai" />AI 简报</Link>
               <Button unstyled className={navItemClass(false, 'min-h-[54px] w-full flex-col justify-center gap-1 px-1 text-center text-[10px] leading-none')} aria-label="添加信息源" onClick={() => {
                 closeMobileNavigation(false)
                 setShowCreate(true)
@@ -1397,7 +1397,7 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
             <span className={cn('grid h-6 w-11 place-items-center rounded-full transition-colors', activeView === 'ai' && 'bg-primary/14')}>
               <NavIcon name="ai" />
             </span>
-            <span>AI 追更</span>
+            <span>AI 简报</span>
           </Button>
           <Button
             unstyled
@@ -1792,7 +1792,7 @@ function EditSourceDialog({
         <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">EDIT SOURCE</p>
         <DialogTitle>编辑信息源</DialogTitle>
         <DialogDescription className="mb-5 mt-2 text-sm leading-6 text-muted-foreground">
-          修改名称会立即更新文章列表中的来源显示。可为信息源指定默认 AI 摘要分类模板，用于差异化摘要与每日追更均衡。
+          修改名称会立即更新文章列表中的来源显示。可为信息源指定默认 AI 摘要分类模板，用于差异化摘要与每日简报均衡。
         </DialogDescription>
         <form className="grid gap-4" onSubmit={(event) => void submit(event)}>
           <label>

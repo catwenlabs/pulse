@@ -2492,6 +2492,9 @@ components:
         mode:
           type: string
           enum: [catch_up]
+        title:
+          type: string
+          description: AI-generated headline summarizing the digest's main themes
         story_count:
           type: integer
         start_at:
@@ -2578,6 +2581,8 @@ components:
         source_count:
           type: integer
         available:
+          type: boolean
+        read:
           type: boolean
         source_title:
           type: string

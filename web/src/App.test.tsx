@@ -373,7 +373,7 @@ describe('App', () => {
 
     renderApp()
 
-    await screen.findByRole('heading', { name: 'AI 追更' })
+    await screen.findByRole('heading', { name: 'AI 简报' })
     const main = document.querySelector('main')
     expect(main).toHaveClass('overflow-y-auto')
     expect(main).not.toHaveClass('overflow-hidden')

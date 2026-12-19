@@ -397,7 +397,7 @@ export function SummaryProfilesSettings() {
             </label>
 
             <label className="grid gap-1.5 text-sm">
-              <span className="font-medium text-foreground">追更初筛偏好（Triage Guidance）</span>
+              <span className="font-medium text-foreground">简报初筛偏好（Triage Guidance）</span>
               <Textarea
                 rows={2}
                 placeholder="例如：优先重大发布与架构权衡，过滤常规小版本修复和软文。"

@@ -31,12 +31,20 @@ func TestParseDigestMapsAndValidatesStoryLabels(t *testing.T) {
 		{Label: "S1", StoryID: "story-1", Title: "one"},
 		{Label: "S2", StoryID: "story-2", Title: "two"},
 	}
-	result, err := parseDigest(`{"overview":"overview","themes":[{"title":"Theme","summary":"summary","story_labels":[" S1 ","S2"]}],"priorities":[{"rank":1,"title":"Read first","reason":"important","story_labels":["S1"]}]}`, items)
+	result, err := parseDigest(`{"title":"AI 编程工具与开源动态","overview":"overview","themes":[{"title":"Theme","summary":"summary","story_labels":[" S1 ","S2"]}],"priorities":[{"rank":1,"title":"Read first","reason":"important","story_labels":["S1"]}]}`, items)
 	if err != nil {
 		t.Fatalf("parseDigest() error = %v", err)
 	}
-	if len(result.Themes) != 1 || len(result.Priorities) != 1 || result.Priorities[0].Rank != 1 {
+	if result.Title != "AI 编程工具与开源动态" || len(result.Themes) != 1 || len(result.Priorities) != 1 || result.Priorities[0].Rank != 1 {
 		t.Fatalf("result = %+v", result)
+	}
+	// Missing title falls back to the first theme title.
+	fallback, err := parseDigest(`{"overview":"overview","themes":[{"title":"Theme Fallback","summary":"summary","story_labels":["S1"]}]}`, items)
+	if err != nil {
+		t.Fatalf("parseDigest(fallback) error = %v", err)
+	}
+	if fallback.Title != "Theme Fallback" {
+		t.Fatalf("fallback.Title = %q, want Theme Fallback", fallback.Title)
 	}
 	if _, err := parseDigest(`{"overview":"overview","themes":[{"title":"Theme","summary":"summary","story_labels":["S9"]}]}`, items); err == nil {
 		t.Fatal("unknown Story label error = nil")

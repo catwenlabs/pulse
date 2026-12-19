@@ -342,6 +342,7 @@ func (store *AIStore) GetDigest(ctx context.Context, digestID string) (ai.Digest
 			ref.story_title, ref.entry_count, ref.source_count,
 			(EXISTS (SELECT 1 FROM stories WHERE id = ref.story_id)
 			 OR EXISTS (SELECT 1 FROM story_aliases WHERE alias_id = ref.story_id)),
+			coalesce(story.read_at IS NOT NULL, false),
 			ref.sort_time,
 			coalesce(rep_entry.source_title, '')
 		FROM ai_digest_stories AS ref
@@ -359,7 +360,7 @@ func (store *AIStore) GetDigest(ctx context.Context, digestID string) (ai.Digest
 	defer rows.Close()
 	for rows.Next() {
 		var story ai.DigestStory
-		if err := rows.Scan(&story.Label, &story.StoryID, &story.Profile, &story.Title, &story.EntryCount, &story.SourceCount, &story.Available, &story.SortTime, &story.SourceTitle); err != nil {
+		if err := rows.Scan(&story.Label, &story.StoryID, &story.Profile, &story.Title, &story.EntryCount, &story.SourceCount, &story.Available, &story.Read, &story.SortTime, &story.SourceTitle); err != nil {
 			return ai.Digest{}, fmt.Errorf("scan Digest Story reference: %w", err)
 		}
 		item.Stories = append(item.Stories, story)
@@ -408,7 +409,7 @@ func (store *AIStore) ListDigests(ctx context.Context, limit int) ([]ai.Digest, 
 	// digest via GetDigest; carrying it here repeated the largest payloads in
 	// the API on every list and every status poll.
 	rows, err := store.pool.Query(ctx, `
-		SELECT id, mode, status, story_count, start_at, end_at,
+		SELECT id, mode, status, title, story_count, start_at, end_at,
 		       provider, model, prompt_version, input_fingerprint,
 		       error, created_at, updated_at
 		FROM ai_digests
@@ -423,7 +424,7 @@ func (store *AIStore) ListDigests(ctx context.Context, limit int) ([]ai.Digest, 
 	for rows.Next() {
 		var item ai.Digest
 		if err := rows.Scan(
-			&item.ID, &item.Mode, &item.Status, &item.StoryCount, &item.StartAt, &item.EndAt,
+			&item.ID, &item.Mode, &item.Status, &item.Title, &item.StoryCount, &item.StartAt, &item.EndAt,
 			&item.Provider, &item.Model, &item.PromptVersion, &item.InputFingerprint,
 			&item.Error, &item.CreatedAt, &item.UpdatedAt,
 		); err != nil {
@@ -674,10 +675,10 @@ func (store *AIStore) CompleteDigest(
 	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE ai_digests
-		SET status = $2, overview = $3, themes = $4, priorities = $5, omissions = $6,
-		    provider = $7, model = $8, prompt_version = $9, error = '', updated_at = now()
-		WHERE id = $1 AND job_id = $10
-	`, job.TargetID, digestStatus, result.Overview, themesJSON, prioritiesJSON, omissionsJSON,
+		SET status = $2, title = $3, overview = $4, themes = $5, priorities = $6, omissions = $7,
+		    provider = $8, model = $9, prompt_version = $10, error = '', updated_at = now()
+		WHERE id = $1 AND job_id = $11
+	`, job.TargetID, digestStatus, result.Title, result.Overview, themesJSON, prioritiesJSON, omissionsJSON,
 		metadata.Name, metadata.Model, ai.DigestPromptVersion, job.ID)
 	if err != nil {
 		return fmt.Errorf("complete Digest artifact: %w", err)
@@ -764,7 +765,7 @@ func (store *AIStore) updateJobFailure(
 
 func (store *AIStore) getDigestMetadata(ctx context.Context, digestID string) (ai.Digest, error) {
 	row := store.pool.QueryRow(ctx, `
-		SELECT id, mode, status, story_count, start_at, end_at, overview,
+		SELECT id, mode, status, title, story_count, start_at, end_at, overview,
 		       themes, priorities, omissions, provider, model, prompt_version,
 		       input_fingerprint, error, created_at, updated_at
 		FROM ai_digests
@@ -795,7 +796,7 @@ func scanDigest(row interface{ Scan(...any) error }) (ai.Digest, error) {
 	var item ai.Digest
 	var themesJSON, prioritiesJSON, omissionsJSON []byte
 	err := row.Scan(
-		&item.ID, &item.Mode, &item.Status, &item.StoryCount, &item.StartAt, &item.EndAt,
+		&item.ID, &item.Mode, &item.Status, &item.Title, &item.StoryCount, &item.StartAt, &item.EndAt,
 		&item.Overview, &themesJSON, &prioritiesJSON, &omissionsJSON,
 		&item.Provider, &item.Model, &item.PromptVersion, &item.InputFingerprint,
 		&item.Error, &item.CreatedAt, &item.UpdatedAt,
