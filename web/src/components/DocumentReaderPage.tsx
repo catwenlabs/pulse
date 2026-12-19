@@ -258,7 +258,7 @@ function ReaderBody({ document: doc }: { document: Document }) {
   return (
     <div ref={containerRef} data-testid="reader-scroll" className="flex h-full min-h-0 w-full overflow-y-auto">
       <aside
-        className={`sticky top-0 h-full shrink-0 overflow-y-auto border-r border-border p-3 ${sidebarOpen ? 'w-56' : 'w-0 overflow-hidden p-0'}`}
+        className={`sticky top-0 h-full shrink-0 overflow-y-auto max-md:hidden ${sidebarOpen ? 'w-56 border-r border-border p-3' : 'w-0 overflow-hidden border-r-0 p-0'}`}
       >
         <p className="mb-2 truncate px-2 text-sm font-semibold">{doc.title}</p>
         <ul className="space-y-0.5">
@@ -279,7 +279,7 @@ function ReaderBody({ document: doc }: { document: Document }) {
         <div className="mx-auto max-w-[720px]">
           <button
             type="button"
-            className="mb-3 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground"
+            className="mb-3 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground max-md:hidden"
             onClick={() => setSidebarOpen((open) => !open)}
           >
             目录
@@ -354,6 +354,8 @@ function ReaderBody({ document: doc }: { document: Document }) {
         </div>
       </main>
       <ReaderToolbar
+        chapters={chapters}
+        onJumpToChapter={(index) => scrollToChapter(index)}
         tool={tool}
         onToolChange={setTool}
         typographyControls={typographyControls}

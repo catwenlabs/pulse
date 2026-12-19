@@ -1,19 +1,27 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { ChevronLeft, Highlighter, Settings2, Type } from 'lucide-react'
+import { BookOpen, ChevronLeft, Highlighter, Settings2, Type } from 'lucide-react'
 
 import type { DocumentNote } from '../api'
 import { ReaderTypographyPanel, type ReaderTypographyControls } from './readerTypography'
 
 // ReaderToolbar is the reader's floating tool entry: one bottom-right button
 // that opens a menu above it. Each menu item swaps the popover to its panel —
-// today typography settings and the book's highlight list — so new reader
-// tools join here instead of growing more floating buttons. Stays z-30 so
-// the z-40 selection toolbar covers it while text is selected. Closes on
-// Escape and on outside pointer presses; scrolling keeps it open.
+// today the table of contents, typography settings, and the book's highlight
+// list — so new reader tools join here instead of growing more floating
+// buttons. Stays z-30 so the z-40 selection toolbar covers it while text is
+// selected. Closes on Escape and on outside pointer presses; scrolling keeps
+// it open.
 
-export type ReaderToolView = 'menu' | 'typography' | 'notes' | 'edit'
+export type ReaderToolView = 'menu' | 'toc' | 'typography' | 'notes' | 'edit'
+
+export interface ReaderTocChapter {
+  index: number
+  title?: string
+}
 
 interface ReaderToolbarProps {
+  chapters: readonly ReaderTocChapter[]
+  onJumpToChapter: (chapterIndex: number) => void
   tool: ReaderToolView | null
   onToolChange: (tool: ReaderToolView | null) => void
   typographyControls: ReaderTypographyControls
@@ -34,6 +42,8 @@ interface ReaderToolbarProps {
 }
 
 export function ReaderToolbar({
+  chapters,
+  onJumpToChapter,
   tool,
   onToolChange,
   typographyControls,
@@ -72,13 +82,16 @@ export function ReaderToolbar({
   }, [open, onToolChange])
 
   return (
-    <div ref={rootRef} className="fixed bottom-6 right-6 z-30 max-md:bottom-[max(1rem,env(safe-area-inset-bottom))] max-md:right-4">
+    <div ref={rootRef} className="fixed bottom-6 right-6 z-30 max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] max-md:right-4">
       {tool === 'menu' && (
         <div
           role="menu"
           aria-label="阅读工具"
           className="absolute bottom-14 right-0 w-40 rounded-xl border border-border bg-card p-2 shadow-[0_18px_50px_rgba(32,29,23,.22)]"
         >
+          <ReaderToolMenuItem label="目录" onClick={() => onToolChange('toc')}>
+            <BookOpen className="size-4" />
+          </ReaderToolMenuItem>
           <ReaderToolMenuItem label="排版设置" onClick={() => onToolChange('typography')}>
             <Type className="size-4" />
           </ReaderToolMenuItem>
@@ -86,6 +99,35 @@ export function ReaderToolbar({
             <Highlighter className="size-4" />
             <span className="ml-auto tabular-nums text-xs text-muted-foreground">{notes.length}</span>
           </ReaderToolMenuItem>
+        </div>
+      )}
+      {tool === 'toc' && (
+        <div
+          role="dialog"
+          aria-label="目录"
+          className="absolute bottom-14 right-0 w-[min(320px,calc(100vw-2rem))] rounded-xl border border-border bg-card p-4 shadow-[0_18px_50px_rgba(32,29,23,.22)]"
+        >
+          <PanelHeader title="目录" onBack={() => onToolChange('menu')} />
+          {chapters.length === 0 ? (
+            <p className="text-sm text-muted-foreground">暂无目录。</p>
+          ) : (
+            <ul className="max-h-72 space-y-0.5 overflow-y-auto">
+              {chapters.map((chapter) => (
+                <li key={chapter.index}>
+                  <button
+                    type="button"
+                    className="w-full cursor-pointer truncate rounded-md px-2 py-1.5 text-left text-sm text-card-foreground transition-colors hover:bg-accent hover:text-primary-hover"
+                    onClick={() => {
+                      onJumpToChapter(chapter.index)
+                      onToolChange(null)
+                    }}
+                  >
+                    {chapter.title || `第 ${chapter.index + 1} 章`}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       {tool === 'typography' && (

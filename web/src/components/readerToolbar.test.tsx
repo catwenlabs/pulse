@@ -3,8 +3,13 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { DocumentNote } from '../api'
-import { ReaderToolbar, type ReaderToolView } from './readerToolbar'
+import { ReaderToolbar, type ReaderTocChapter, type ReaderToolView } from './readerToolbar'
 import { useReaderTypography } from './readerTypography'
+
+const chapters: ReaderTocChapter[] = [
+  { index: 0, title: '第一章' },
+  { index: 1, title: '第二章' },
+]
 
 const notes: DocumentNote[] = [
   {
@@ -18,7 +23,9 @@ const notes: DocumentNote[] = [
 ]
 
 interface HarnessProps {
+  chapters?: readonly ReaderTocChapter[]
   notes?: DocumentNote[]
+  onJumpToChapter?: (chapterIndex: number) => void
   onJumpToNote?: (note: DocumentNote) => void
   onRemoveNote?: (noteId: string) => void
   onSaveNote?: () => void
@@ -28,7 +35,9 @@ interface HarnessProps {
 // so menu navigation, panel switching, and the edit flow run against the
 // real controlled wiring.
 function Harness({
+  chapters: chapterList = chapters,
   notes: noteList = notes,
+  onJumpToChapter = () => {},
   onJumpToNote = () => {},
   onRemoveNote = () => {},
   onSaveNote = () => {},
@@ -39,6 +48,8 @@ function Harness({
   const typographyControls = useReaderTypography()
   return (
     <ReaderToolbar
+      chapters={chapterList}
+      onJumpToChapter={onJumpToChapter}
       tool={tool}
       onToolChange={setTool}
       typographyControls={typographyControls}
@@ -77,14 +88,28 @@ function openNotesPanel() {
 }
 
 describe('ReaderToolbar', () => {
-  it('opens the tool menu with typography and highlights entries', () => {
+  it('opens the tool menu with toc, typography, and highlights entries', () => {
     render(<Harness />)
     expect(screen.queryByRole('menu', { name: '阅读工具' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: '阅读工具' }))
     const menu = screen.getByRole('menu', { name: '阅读工具' })
+    expect(within(menu).getByRole('menuitem', { name: /目录/ })).toBeTruthy()
     expect(within(menu).getByRole('menuitem', { name: /排版设置/ })).toBeTruthy()
     expect(within(menu).getByRole('menuitem', { name: /本书划线/ }).textContent).toContain('2')
+  })
+
+  it('opens the table of contents panel and jumps to a chapter', () => {
+    const onJumpToChapter = vi.fn()
+    render(<Harness onJumpToChapter={onJumpToChapter} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '阅读工具' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /目录/ }))
+    const panel = screen.getByRole('dialog', { name: '目录' })
+    fireEvent.click(within(panel).getByRole('button', { name: '第二章' }))
+
+    expect(onJumpToChapter).toHaveBeenCalledWith(1)
+    expect(screen.queryByRole('dialog', { name: '目录' })).toBeNull()
   })
 
   it('switches to the typography panel and back to the menu', () => {
