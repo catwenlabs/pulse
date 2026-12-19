@@ -181,3 +181,87 @@ func isLocalAIHost(host string) bool {
 		return false
 	}
 }
+
+// NewForOPDS returns a controlled HTTP client pinned to the configured OPDS
+// origin (scheme + host). Self-hosted LAN, Docker service, and loopback hosts
+// are allowed because the operator explicitly configured the OPDS base URL,
+// while redirects to any other origin and link-local/metadata IP ranges remain
+// blocked.
+func NewForOPDS(baseURL string, timeout time.Duration) (*http.Client, *url.URL, error) {
+	parsed, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return nil, nil, fmt.Errorf("OPDS Base URL must be an absolute HTTP(S) URL")
+	}
+	if parsed.User != nil {
+		return nil, nil, fmt.Errorf("OPDS Base URL must not contain userinfo")
+	}
+	if timeout <= 0 {
+		timeout = time.Minute
+	}
+	allowedHost := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.DialContext = pinnedOriginDialer{allowedHost: allowedHost}.DialContext
+
+	client := &http.Client{
+		Transport: userAgentTransport{base: transport},
+		Timeout:   timeout,
+		CheckRedirect: func(request *http.Request, via []*http.Request) error {
+			if request.URL.Scheme != parsed.Scheme || !strings.EqualFold(request.URL.Host, parsed.Host) {
+				return fmt.Errorf("redirect outside configured OPDS origin is not allowed")
+			}
+			if request.URL.User != nil {
+				return fmt.Errorf("redirect credentials are not allowed")
+			}
+			if len(via) >= 5 {
+				return fmt.Errorf("too many redirects")
+			}
+			return nil
+		},
+	}
+	return client, parsed, nil
+}
+
+type pinnedOriginDialer struct {
+	allowedHost string
+}
+
+func (dialer pinnedOriginDialer) DialContext(ctx context.Context, network string, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, fmt.Errorf("split network address %q: %w", address, err)
+	}
+	if strings.TrimSuffix(strings.ToLower(host), ".") != dialer.allowedHost {
+		return nil, fmt.Errorf("%w: %s", ErrAddressBlocked, host)
+	}
+	var addresses []netip.Addr
+	if addr, parseErr := netip.ParseAddr(host); parseErr == nil {
+		addresses = []netip.Addr{addr}
+	} else {
+		addresses, err = net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		if err != nil {
+			return nil, fmt.Errorf("resolve %q: %w", host, err)
+		}
+	}
+	var lastErr error
+	var netDialer net.Dialer
+	for _, candidate := range addresses {
+		candidate = candidate.Unmap()
+		if !candidate.IsValid() ||
+			candidate.IsLinkLocalUnicast() ||
+			candidate.IsLinkLocalMulticast() ||
+			candidate.IsMulticast() ||
+			candidate.IsUnspecified() {
+			continue
+		}
+		conn, dialErr := netDialer.DialContext(ctx, network, net.JoinHostPort(candidate.String(), port))
+		if dialErr == nil {
+			return conn, nil
+		}
+		lastErr = dialErr
+	}
+	if lastErr != nil {
+		return nil, fmt.Errorf("dial %q: %w", host, lastErr)
+	}
+	return nil, fmt.Errorf("%w: %s", ErrAddressBlocked, host)
+}

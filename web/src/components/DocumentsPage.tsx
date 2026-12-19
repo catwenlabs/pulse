@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { listDocuments, importDocument, deleteDocument, type DocumentSummary } from '../api'
+import { OPDSImportDialog } from './OPDSImportDialog'
 
 // DocumentsPage is the reading hub's library: imported documents, upload,
 // and the shared search box (title, author, chapter content). Deleting a
@@ -17,6 +18,7 @@ export function DocumentsPage({ onOpenDocument }: { onOpenDocument: (id: string)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
+  const [opdsOpen, setOpdsOpen] = useState(false)
 
   const documents = documentsQuery.data ?? []
 
@@ -57,6 +59,13 @@ export function DocumentsPage({ onOpenDocument }: { onOpenDocument: (id: string)
           />
           <button
             type="button"
+            className="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-accent"
+            onClick={() => setOpdsOpen(true)}
+          >
+            从 OPDS 导入
+          </button>
+          <button
+            type="button"
             className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
@@ -90,6 +99,14 @@ export function DocumentsPage({ onOpenDocument }: { onOpenDocument: (id: string)
             <DocumentRow key={doc.id} document={doc} onOpen={onOpenDocument} onDelete={() => void remove(doc)} />
           ))}
         </ul>
+      )}
+      {opdsOpen && (
+        <OPDSImportDialog
+          onClose={() => setOpdsOpen(false)}
+          onImported={() => {
+            void queryClient.invalidateQueries({ queryKey: ['documents'] })
+          }}
+        />
       )}
     </div>
   )

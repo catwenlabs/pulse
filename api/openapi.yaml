@@ -1382,6 +1382,85 @@ paths:
           description: Note linked
         "404":
           $ref: "#/components/responses/Problem"
+  /documents/opds/settings:
+    get:
+      operationId: getOPDSSettings
+      summary: Get optional OPDS catalog configuration (credentials redacted)
+      responses:
+        "200":
+          description: Current OPDS settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OPDSSettings"
+    put:
+      operationId: updateOPDSSettings
+      summary: Update or clear the optional OPDS catalog configuration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OPDSSettingsInput"
+      responses:
+        "200":
+          description: Saved OPDS settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OPDSSettings"
+        "422":
+          $ref: "#/components/responses/Problem"
+  /documents/opds/feed:
+    get:
+      operationId: browseOPDSFeed
+      summary: Browse or search the configured OPDS catalog
+      parameters:
+        - name: url
+          in: query
+          description: Optional subsection or pagination URL within the configured OPDS origin
+          schema:
+            type: string
+            format: uri
+        - name: search
+          in: query
+          description: Optional search query (uses OPDS OpenSearch when advertised)
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Parsed OPDS catalog page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OPDSFeed"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "502":
+          $ref: "#/components/responses/Problem"
+  /documents/opds/import:
+    post:
+      operationId: importOPDSBook
+      summary: Download one book from the configured OPDS catalog and import it as a Document
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OPDSImportInput"
+      responses:
+        "201":
+          description: Imported Document
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "502":
+          $ref: "#/components/responses/Problem"
   /ai/tools:
     get:
       operationId: listChatTools
@@ -2866,3 +2945,90 @@ components:
           type: integer
         unmatched:
           type: integer
+    OPDSSettings:
+      type: object
+      required: [base_url, has_password, master_key_configured]
+      properties:
+        base_url:
+          type: string
+        username:
+          type: string
+        has_password:
+          type: boolean
+        master_key_configured:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+    OPDSSettingsInput:
+      type: object
+      required: [base_url]
+      properties:
+        base_url:
+          type: string
+        username:
+          type: string
+        password:
+          type: string
+        clear_password:
+          type: boolean
+    OPDSLink:
+      type: object
+      required: [title, url]
+      properties:
+        title:
+          type: string
+        url:
+          type: string
+        summary:
+          type: string
+    OPDSBook:
+      type: object
+      required: [id, title]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        author:
+          type: string
+        summary:
+          type: string
+        download_url:
+          type: string
+        filename:
+          type: string
+        format:
+          type: string
+          enum: ["", epub, md, txt]
+    OPDSFeed:
+      type: object
+      required: [title, url, subsections, books]
+      properties:
+        title:
+          type: string
+        url:
+          type: string
+        search_url:
+          type: string
+        next_url:
+          type: string
+        prev_url:
+          type: string
+        subsections:
+          type: array
+          items:
+            $ref: "#/components/schemas/OPDSLink"
+        books:
+          type: array
+          items:
+            $ref: "#/components/schemas/OPDSBook"
+    OPDSImportInput:
+      type: object
+      required: [download_url]
+      properties:
+        download_url:
+          type: string
+          format: uri
+        filename:
+          type: string

@@ -125,6 +125,13 @@ type sourceProfileBackend interface {
 	SetSourceSummaryProfile(context.Context, source.ID, string) (source.Source, error)
 }
 
+type opdsBackend interface {
+	GetOPDSSettings(context.Context) (document.OPDSSettings, error)
+	UpdateOPDSSettings(context.Context, document.OPDSSettingsInput) (document.OPDSSettings, error)
+	BrowseOPDSFeed(context.Context, string, string) (document.OPDSFeed, error)
+	ImportOPDSBook(context.Context, document.OPDSImportInput) (document.Document, error)
+}
+
 func NewHandler(backends ...Backend) http.Handler {
 	var backend Backend
 	if len(backends) > 0 {
@@ -170,6 +177,10 @@ func newHandler(backend Backend, web fs.FS, hub *events.LibraryChangeHub) http.H
 	mux.HandleFunc("GET /api/v1/documents/notes/unmatched", listUnmatchedDocumentNotes(backend))
 	mux.HandleFunc("GET /api/v1/notes", listAllDocumentNotes(backend))
 	mux.HandleFunc("PUT /api/v1/documents/notes/{id}/link", linkDocumentNote(backend))
+	mux.HandleFunc("GET /api/v1/documents/opds/settings", getOPDSSettings(backend))
+	mux.HandleFunc("PUT /api/v1/documents/opds/settings", updateOPDSSettings(backend))
+	mux.HandleFunc("GET /api/v1/documents/opds/feed", browseOPDSFeed(backend))
+	mux.HandleFunc("POST /api/v1/documents/opds/import", importOPDSBook(backend))
 	mux.HandleFunc("POST /api/v1/sources/preview", previewSource(backend))
 	mux.HandleFunc("GET /api/v1/sources", listSources(backend))
 	mux.HandleFunc("PUT /api/v1/sources/order", reorderRootSources(backend))
@@ -1320,6 +1331,92 @@ func deleteDocument(backend Backend) http.HandlerFunc {
 	}
 }
 
+func getOPDSSettings(backend Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		opds, ok := backend.(opdsBackend)
+		if !ok {
+			writeDomainError(w, document.ErrUnavailable)
+			return
+		}
+		settings, err := opds.GetOPDSSettings(request.Context())
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, settings)
+	}
+}
+
+func updateOPDSSettings(backend Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		opds, ok := backend.(opdsBackend)
+		if !ok {
+			writeDomainError(w, document.ErrUnavailable)
+			return
+		}
+		request.Body = http.MaxBytesReader(w, request.Body, 1<<20)
+		var input document.OPDSSettingsInput
+		if err := json.NewDecoder(request.Body).Decode(&input); err != nil {
+			writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error(), "")
+			return
+		}
+		if err := input.Validate(); err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		saved, err := opds.UpdateOPDSSettings(request.Context(), input)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, saved)
+	}
+}
+
+func browseOPDSFeed(backend Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		opds, ok := backend.(opdsBackend)
+		if !ok {
+			writeDomainError(w, document.ErrUnavailable)
+			return
+		}
+		feedURL := strings.TrimSpace(request.URL.Query().Get("url"))
+		search := strings.TrimSpace(request.URL.Query().Get("search"))
+		feed, err := opds.BrowseOPDSFeed(request.Context(), feedURL, search)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, feed)
+	}
+}
+
+func importOPDSBook(backend Backend) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		opds, ok := backend.(opdsBackend)
+		if !ok {
+			writeDomainError(w, document.ErrUnavailable)
+			return
+		}
+		request.Body = http.MaxBytesReader(w, request.Body, 1<<20)
+		var input document.OPDSImportInput
+		if err := json.NewDecoder(request.Body).Decode(&input); err != nil {
+			writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error(), "")
+			return
+		}
+		if err := input.Validate(); err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		imported, err := opds.ImportOPDSBook(request.Context(), input)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, imported)
+	}
+}
+
 func saveDocumentProgress(backend Backend) http.HandlerFunc {
 	return func(w http.ResponseWriter, request *http.Request) {
 		request.Body = http.MaxBytesReader(w, request.Body, 1<<20)
@@ -1888,6 +1985,7 @@ func writeDomainError(w http.ResponseWriter, err error) {
 	var queueLimitErr *ai.QueueLimitError
 	var chatValidationErr *aichat.ValidationError
 	var documentValidationErr *document.ValidationError
+	var opdsFetchErr *document.OPDSFetchError
 	var duplicateToolErr *aichat.DuplicateToolError
 	var selectionSizeErr *aichat.SelectionSizeError
 	var chatBudgetErr *aichat.MemoryBudgetError
@@ -1908,6 +2006,10 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeProblem(w, http.StatusNotFound, "document_not_found", err.Error(), "")
 	case errors.Is(err, document.ErrDuplicate):
 		writeProblem(w, http.StatusConflict, "document_exists", err.Error(), "")
+	case errors.Is(err, document.ErrOPDSNotConfigured):
+		writeProblem(w, http.StatusUnprocessableEntity, "opds_not_configured", err.Error(), "base_url")
+	case errors.As(err, &opdsFetchErr):
+		writeProblem(w, http.StatusBadGateway, "opds_fetch_failed", opdsFetchErr.Message, "")
 	case errors.Is(err, story.ErrSelfMerge):
 		writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error(), "into")
 	case errors.Is(err, story.ErrMetadataConflict):

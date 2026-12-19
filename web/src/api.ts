@@ -1032,6 +1032,52 @@ export interface NoteImportSummary {
   unmatched: number
 }
 
+export interface OPDSSettings {
+  base_url: string
+  username?: string
+  has_password: boolean
+  master_key_configured: boolean
+  updated_at?: string
+}
+
+export interface OPDSSettingsInput {
+  base_url: string
+  username?: string
+  password?: string
+  clear_password?: boolean
+}
+
+export interface OPDSLink {
+  title: string
+  url: string
+  summary?: string
+}
+
+export interface OPDSBook {
+  id: string
+  title: string
+  author?: string
+  summary?: string
+  download_url?: string
+  filename?: string
+  format?: '' | 'epub' | 'md' | 'txt'
+}
+
+export interface OPDSFeed {
+  title: string
+  url: string
+  search_url?: string
+  next_url?: string
+  prev_url?: string
+  subsections: OPDSLink[]
+  books: OPDSBook[]
+}
+
+export interface OPDSImportInput {
+  download_url: string
+  filename?: string
+}
+
 function withSearch(path: string, search: string): string {
   const trimmed = search.trim()
   return trimmed === '' ? path : `${path}?search=${encodeURIComponent(trimmed)}`
@@ -1117,5 +1163,33 @@ export function linkDocumentNote(noteId: string, documentId: string): Promise<vo
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ document_id: documentId }),
+  })
+}
+
+export function getOPDSSettings(): Promise<OPDSSettings> {
+  return request<OPDSSettings>('/api/v1/documents/opds/settings')
+}
+
+export function updateOPDSSettings(input: OPDSSettingsInput): Promise<OPDSSettings> {
+  return request<OPDSSettings>('/api/v1/documents/opds/settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
+export function browseOPDSFeed(params?: { url?: string; search?: string }): Promise<OPDSFeed> {
+  const query = new URLSearchParams()
+  if (params?.url?.trim()) query.set('url', params.url.trim())
+  if (params?.search?.trim()) query.set('search', params.search.trim())
+  const suffix = query.toString()
+  return request<OPDSFeed>(suffix ? `/api/v1/documents/opds/feed?${suffix}` : '/api/v1/documents/opds/feed')
+}
+
+export function importOPDSBook(input: OPDSImportInput): Promise<Document> {
+  return request<Document>('/api/v1/documents/opds/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
   })
 }

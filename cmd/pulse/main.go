@@ -83,6 +83,7 @@ func runContext(ctx context.Context, cfg config.Config, ready ...chan<- struct{}
 	organizationStore := postgresstore.NewOrganizationStore(pool)
 	ruleStore := postgresstore.NewRuleStore(pool)
 	documentStore := postgresstore.NewDocumentStore(pool)
+	opdsSettingsStore := postgresstore.NewOPDSSettingsStore(pool, credentialCipher)
 	safeHTTPClient := httpclient.New()
 	registry, err := ingestion.NewRegistry(
 		feed.New(safeHTTPClient),
@@ -162,6 +163,7 @@ func runContext(ctx context.Context, cfg config.Config, ready ...chan<- struct{}
 	backend = httpserver.WithAIProfiles(backend, aiProfileService)
 	backend = httpserver.WithAIChat(backend, aiChatService)
 	backend = httpserver.WithDocuments(backend, documentStore)
+	backend = httpserver.WithOPDS(backend, opdsSettingsStore)
 
 	if slices.Contains(cfg.Roles, config.RoleWorker) {
 		go func() {

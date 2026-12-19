@@ -97,6 +97,12 @@ type ruleRepository interface {
 	Replay(context.Context, string, bool) (rule.ReplayResult, error)
 }
 
+type opdsSettingsRepository interface {
+	Get(context.Context) (document.OPDSSettingsRecord, error)
+	Save(context.Context, document.OPDSSettingsInput) (document.OPDSSettingsRecord, error)
+	MasterKeyConfigured() bool
+}
+
 type backend struct {
 	sources       sourceRepository
 	acquisitions  acquisitionQueue
@@ -112,6 +118,7 @@ type backend struct {
 	aiProfiles    ai.ProfileManager
 	chat          aichat.Chat
 	documents     documentRepository
+	opdsSettings  opdsSettingsRepository
 	publish       func(string)
 }
 
@@ -234,6 +241,74 @@ func WithAISettings(base Backend, settings ai.SettingsManager) Backend {
 		service.aiSettings = settings
 	}
 	return base
+}
+
+// WithOPDS attaches the optional OPDS catalog settings store to a backend.
+func WithOPDS(base Backend, settings opdsSettingsRepository) Backend {
+	if service, ok := base.(*backend); ok {
+		service.opdsSettings = settings
+	}
+	return base
+}
+
+func (service *backend) GetOPDSSettings(ctx context.Context) (document.OPDSSettings, error) {
+	if service.opdsSettings == nil {
+		return document.OPDSSettings{}, document.ErrUnavailable
+	}
+	record, err := service.opdsSettings.Get(ctx)
+	if err != nil {
+		return document.OPDSSettings{}, err
+	}
+	return document.OPDSSettings{
+		BaseURL:             record.BaseURL,
+		Username:            record.Username,
+		HasPassword:         record.HasPassword,
+		MasterKeyConfigured: service.opdsSettings.MasterKeyConfigured(),
+		UpdatedAt:           record.UpdatedAt,
+	}, nil
+}
+
+func (service *backend) UpdateOPDSSettings(ctx context.Context, input document.OPDSSettingsInput) (document.OPDSSettings, error) {
+	if service.opdsSettings == nil {
+		return document.OPDSSettings{}, document.ErrUnavailable
+	}
+	saved, err := service.opdsSettings.Save(ctx, input)
+	if err != nil {
+		return document.OPDSSettings{}, err
+	}
+	return document.OPDSSettings{
+		BaseURL:             saved.BaseURL,
+		Username:            saved.Username,
+		HasPassword:         saved.HasPassword,
+		MasterKeyConfigured: service.opdsSettings.MasterKeyConfigured(),
+		UpdatedAt:           saved.UpdatedAt,
+	}, nil
+}
+
+func (service *backend) BrowseOPDSFeed(ctx context.Context, feedURL string, search string) (document.OPDSFeed, error) {
+	if service.opdsSettings == nil {
+		return document.OPDSFeed{}, document.ErrUnavailable
+	}
+	record, err := service.opdsSettings.Get(ctx)
+	if err != nil {
+		return document.OPDSFeed{}, err
+	}
+	return document.FetchOPDSFeed(ctx, record, feedURL, search)
+}
+
+func (service *backend) ImportOPDSBook(ctx context.Context, input document.OPDSImportInput) (document.Document, error) {
+	if service.documents == nil || service.opdsSettings == nil {
+		return document.Document{}, document.ErrUnavailable
+	}
+	record, err := service.opdsSettings.Get(ctx)
+	if err != nil {
+		return document.Document{}, err
+	}
+	importReq, err := document.DownloadOPDSBook(ctx, record, input)
+	if err != nil {
+		return document.Document{}, err
+	}
+	return service.documents.Import(ctx, importReq)
 }
 
 // WithAIProfiles attaches the summary profile manager to a backend.
