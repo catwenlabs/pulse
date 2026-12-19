@@ -1,7 +1,23 @@
+function stickyTopOffset(container: HTMLElement): number {
+  const containerTop = container.getBoundingClientRect().top
+  let offset = 0
+  for (const child of Array.from(container.children)) {
+    if (!(child instanceof HTMLElement)) continue
+    if (window.getComputedStyle(child).position !== 'sticky') continue
+    const rect = child.getBoundingClientRect()
+    if (rect.height <= 0) continue
+    if (rect.top <= containerTop + 1 && rect.bottom > containerTop) {
+      offset = Math.max(offset, rect.bottom - containerTop)
+    }
+  }
+  return offset
+}
+
 export function scrollWithin(container: HTMLElement | null, element: HTMLElement) {
   if (!container) return
+  const topOffset = stickyTopOffset(container)
   container.scrollTo({
-    top: container.scrollTop + element.getBoundingClientRect().top - container.getBoundingClientRect().top,
+    top: Math.max(0, container.scrollTop + element.getBoundingClientRect().top - container.getBoundingClientRect().top - topOffset),
     behavior: 'smooth',
   })
 }
