@@ -42,7 +42,7 @@ describe('loadReaderTypography', () => {
       fontFamily: 'kai', fontSize: 20, lineHeight: 2.05, letterSpacing: 0.04,
     }))
     expect(loadReaderTypography()).toEqual({
-      fontFamily: 'kai', fontSize: 20, lineHeight: 2.05, letterSpacing: 0.04,
+      fontFamily: 'kai', fontSize: 20, lineHeight: 2.05, letterSpacing: 0.04, theme: 'system',
     })
   })
 
