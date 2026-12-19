@@ -90,17 +90,23 @@ export function DigestPage({ digestID = '', onSelectDigest }: { digestID?: strin
   const previewReady = preview !== undefined
     && preview.matching_stories > 0
     && (preview.can_queue || preview.matching_stories_truncated)
+  const hasActiveDigest = digests.some((digest) => isActiveStatus(digest.status))
+    || isActiveStatus(selectedDigest?.status)
   const digestActionLabel = createMutation.isPending
     ? '正在排队…'
-    : previewQuery.isPending || !preview
-      ? '正在检查…'
-      : previewQuery.error
-        ? '重试检查'
-        : preview.matching_stories === 0
-          ? '没有未读 Story'
-          : '生成 AI 简报'
-  const digestActionDisabled = previewQuery.isPending
-    || (previewQuery.error ? false : createMutation.isPending || !previewReady)
+    : hasActiveDigest
+      ? '正在生成简报…'
+      : previewQuery.isPending || !preview
+        ? '正在检查…'
+        : previewQuery.error
+          ? '重试检查'
+          : preview.matching_stories === 0
+            ? '没有未读 Story'
+            : '生成 AI 简报'
+  const digestActionDisabled = createMutation.isPending
+    || hasActiveDigest
+    || previewQuery.isPending
+    || (previewQuery.error ? false : !previewReady)
 
   async function createDigest() {
     try {
@@ -132,7 +138,7 @@ export function DigestPage({ digestID = '', onSelectDigest }: { digestID?: strin
               }
             }}
           >
-            {createMutation.isPending || previewQuery.isPending
+            {createMutation.isPending || hasActiveDigest || previewQuery.isPending
               ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               : previewQuery.error
                 ? <RefreshCw className="size-4" aria-hidden="true" />
