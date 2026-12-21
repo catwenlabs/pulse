@@ -128,4 +128,32 @@ describe('DocumentsPage', () => {
 
     expect(await screen.findByText('document missing')).toBeTruthy()
   })
+
+  it('expands a document bookmark list and jumps to the selected bookmark', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/v1/documents/doc-1/bookmarks')) {
+        return new Response(JSON.stringify([
+          { id: 'bm-1', document_id: 'doc-1', chapter_index: 3, scroll_ratio: 0.4, text_offset: 88, label: '关键章节', created_at: '2026-12-21T00:00:00Z' },
+        ]), { status: 200 })
+      }
+      return new Response(JSON.stringify([
+        { id: 'doc-1', title: '人类简史', chapter_count: 10, bookmark_count: 1 },
+      ]), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const onOpen = renderPage()
+
+    await screen.findByText('人类简史')
+    fireEvent.click(screen.getByRole('button', { name: '查看 人类简史 的书签' }))
+
+    const bmButton = await screen.findByRole('button', { name: /^关键章节/ })
+    fireEvent.click(bmButton)
+
+    expect(onOpen).toHaveBeenCalledWith('doc-1', {
+      chapter_index: 3,
+      scroll_ratio: 0.4,
+      text_offset: 88,
+    })
+  })
 })

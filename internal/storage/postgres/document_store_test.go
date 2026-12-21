@@ -622,3 +622,62 @@ func TestDocumentStoreReadOriginalRoundTrips(t *testing.T) {
 		t.Errorf("ReadOriginal(missing) error = %v, want document.ErrNotFound", err)
 	}
 }
+
+func TestDocumentStoreBookmarksRoundTrip(t *testing.T) {
+	pool := testPool(t)
+	store := NewDocumentStore(pool)
+	ctx := context.Background()
+
+	saved, err := store.Import(ctx, document.ImportRequest{
+		Filename: "bookmark-book.txt",
+		Content:  []byte("第一段内容。\n\n第二段内容。"),
+	})
+	if err != nil {
+		t.Fatalf("Import() error = %v", err)
+	}
+
+	offset := 12
+	created, err := store.CreateBookmark(ctx, saved.ID, document.BookmarkInput{
+		ChapterIndex: 0,
+		ScrollRatio:  0.4,
+		TextOffset:   &offset,
+		Label:        "第一段",
+	})
+	if err != nil {
+		t.Fatalf("CreateBookmark() error = %v", err)
+	}
+	if created.ID == "" || created.Label != "第一段" || created.TextOffset == nil || *created.TextOffset != offset {
+		t.Fatalf("CreateBookmark() = %+v", created)
+	}
+
+	// Out-of-range chapter is rejected with validation error.
+	if _, err := store.CreateBookmark(ctx, saved.ID, document.BookmarkInput{
+		ChapterIndex: 9,
+		ScrollRatio:  0.1,
+	}); err == nil {
+		t.Fatalf("CreateBookmark(out-of-range chapter) expected error")
+	}
+
+	bookmarks, err := store.ListBookmarks(ctx, saved.ID)
+	if err != nil {
+		t.Fatalf("ListBookmarks() error = %v", err)
+	}
+	if len(bookmarks) != 1 || bookmarks[0].ID != created.ID {
+		t.Fatalf("ListBookmarks() = %+v, want [%s]", bookmarks, created.ID)
+	}
+
+	summaries, err := store.List(ctx, "")
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(summaries) != 1 || summaries[0].BookmarkCount != 1 {
+		t.Fatalf("List() = %+v, want BookmarkCount=1", summaries)
+	}
+
+	if err := store.DeleteBookmark(ctx, saved.ID, created.ID); err != nil {
+		t.Fatalf("DeleteBookmark() error = %v", err)
+	}
+	if err := store.DeleteBookmark(ctx, saved.ID, created.ID); err != document.ErrNotFound {
+		t.Fatalf("second DeleteBookmark() error = %v, want document.ErrNotFound", err)
+	}
+}

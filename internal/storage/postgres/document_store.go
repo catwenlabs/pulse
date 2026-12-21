@@ -184,6 +184,7 @@ func (store *DocumentStore) SaveProgress(ctx context.Context, id document.ID, pr
 func (store *DocumentStore) List(ctx context.Context, search string) ([]document.Summary, error) {
 	rows, err := store.pool.Query(ctx, `
 		SELECT d.id, d.identifier, d.title, d.author, COUNT(c.chapter_index),
+		       (SELECT COUNT(*) FROM document_bookmarks b WHERE b.document_id = d.id),
 		       p.chapter_index, p.scroll_ratio, p.text_offset, p.updated_at
 		FROM documents d
 		LEFT JOIN document_chapters c ON c.document_id = d.id
@@ -212,6 +213,7 @@ func (store *DocumentStore) List(ctx context.Context, search string) ([]document
 		var lastReadAt *time.Time
 		if err := rows.Scan(
 			&summary.ID, &summary.Identifier, &summary.Title, &summary.Author, &summary.ChapterCount,
+			&summary.BookmarkCount,
 			&progressChapter, &progressRatio, &progressTextOffset, &lastReadAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan document summary: %w", err)
@@ -531,4 +533,90 @@ func (store *DocumentStore) ReadOriginal(ctx context.Context, id document.ID) ([
 		return nil, "", fmt.Errorf("read document original: %w", err)
 	}
 	return data, filename, nil
+}
+
+// CreateBookmark persists one saved reading position within a document. The
+// chapter must exist in the document.
+func (store *DocumentStore) CreateBookmark(ctx context.Context, id document.ID, input document.BookmarkInput) (document.Bookmark, error) {
+	if err := input.Validate(); err != nil {
+		return document.Bookmark{}, err
+	}
+	bookmark := document.Bookmark{
+		DocumentID:   id,
+		ChapterIndex: input.ChapterIndex,
+		ScrollRatio:  input.ScrollRatio,
+		TextOffset:   input.TextOffset,
+		Label:        strings.TrimSpace(input.Label),
+	}
+	err := store.pool.QueryRow(ctx, `
+		INSERT INTO document_bookmarks (document_id, chapter_index, scroll_ratio, text_offset, label)
+		SELECT $1, $2, $3, $4, $5
+		WHERE EXISTS (
+			SELECT 1 FROM document_chapters
+			WHERE document_id = $1 AND chapter_index = $2
+		)
+		RETURNING id, created_at
+	`, id, bookmark.ChapterIndex, bookmark.ScrollRatio, bookmark.TextOffset, bookmark.Label).Scan(&bookmark.ID, &bookmark.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var chapters int
+		countErr := store.pool.QueryRow(ctx, `
+			SELECT COUNT(*) FROM document_chapters WHERE document_id = $1
+		`, id).Scan(&chapters)
+		if countErr != nil || chapters == 0 {
+			return document.Bookmark{}, document.ErrNotFound
+		}
+		return document.Bookmark{}, &document.ValidationError{Field: "chapter_index", Message: "chapter does not exist in this document"}
+	}
+	if err != nil {
+		return document.Bookmark{}, fmt.Errorf("insert document bookmark: %w", err)
+	}
+	return bookmark, nil
+}
+
+// ListBookmarks returns all bookmarks of a document in reading order.
+func (store *DocumentStore) ListBookmarks(ctx context.Context, id document.ID) ([]document.Bookmark, error) {
+	rows, err := store.pool.Query(ctx, `
+		SELECT id, document_id, chapter_index, scroll_ratio, text_offset, label, created_at
+		FROM document_bookmarks
+		WHERE document_id = $1
+		ORDER BY chapter_index, scroll_ratio, created_at DESC
+	`, id)
+	if err != nil {
+		return nil, fmt.Errorf("list document bookmarks: %w", err)
+	}
+	defer rows.Close()
+	bookmarks := []document.Bookmark{}
+	for rows.Next() {
+		var bookmark document.Bookmark
+		if err := rows.Scan(
+			&bookmark.ID, &bookmark.DocumentID, &bookmark.ChapterIndex,
+			&bookmark.ScrollRatio, &bookmark.TextOffset, &bookmark.Label, &bookmark.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan document bookmark: %w", err)
+		}
+		bookmarks = append(bookmarks, bookmark)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate document bookmarks: %w", err)
+	}
+	if len(bookmarks) == 0 {
+		if _, err := store.Get(ctx, id); err != nil {
+			return nil, err
+		}
+	}
+	return bookmarks, nil
+}
+
+// DeleteBookmark removes one bookmark belonging to a document.
+func (store *DocumentStore) DeleteBookmark(ctx context.Context, id document.ID, bookmarkID string) error {
+	tag, err := store.pool.Exec(ctx, `
+		DELETE FROM document_bookmarks WHERE id = $1::uuid AND document_id = $2
+	`, bookmarkID, id)
+	if err != nil {
+		return fmt.Errorf("delete document bookmark: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return document.ErrNotFound
+	}
+	return nil
 }

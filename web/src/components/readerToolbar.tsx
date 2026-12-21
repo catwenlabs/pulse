@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { BookOpen, ChevronLeft, Highlighter, Search, Settings2, Type } from 'lucide-react'
+import { Bookmark, BookOpen, ChevronLeft, Highlighter, Search, Settings2, Type } from 'lucide-react'
 
-import type { DocumentChapter, DocumentNote } from '../api'
+import type { DocumentBookmark, DocumentChapter, DocumentNote } from '../api'
 import { searchDocumentChapters } from '../lib/documentSearch'
 import { ReaderTypographyPanel, type ReaderTypographyControls } from './readerTypography'
 
 // ReaderToolbar is the reader's floating tool entry: one bottom-right button
 // that opens a menu above it. Each menu item swaps the popover to its panel —
-// today the table of contents, typography settings, and the book's highlight
-// list — so new reader tools join here instead of growing more floating
-// buttons. Stays z-30 so the z-40 selection toolbar covers it while text is
-// selected. Closes on Escape and on outside pointer presses; scrolling keeps
-// it open.
+// today the table of contents, bookmarks, typography settings, and the book's
+// highlight list — so new reader tools join here instead of growing more
+// floating buttons. Stays z-30 so the z-40 selection toolbar covers it while
+// text is selected. Closes on Escape and on outside pointer presses; scrolling
+// keeps it open.
 
-export type ReaderToolView = 'menu' | 'toc' | 'search' | 'typography' | 'notes' | 'edit'
+export type ReaderToolView = 'menu' | 'toc' | 'bookmarks' | 'search' | 'typography' | 'notes' | 'edit'
 
 export interface ReaderTocChapter {
   index: number
@@ -31,6 +31,12 @@ interface ReaderToolbarProps {
   onToolChange: (tool: ReaderToolView | null) => void
   typographyControls: ReaderTypographyControls
   notes: DocumentNote[]
+  bookmarks?: DocumentBookmark[]
+  savingBookmark?: boolean
+  bookmarkError?: string
+  onAddBookmark?: (label: string) => void
+  onRemoveBookmark?: (bookmarkId: string) => void
+  onJumpToBookmark?: (bookmark: DocumentBookmark) => void
   chapterTitle: (chapterIndex: number) => string
   editingNote: DocumentNote | null
   noteDraft: string
@@ -57,6 +63,12 @@ export function ReaderToolbar({
   onToolChange,
   typographyControls,
   notes,
+  bookmarks = [],
+  savingBookmark = false,
+  bookmarkError = '',
+  onAddBookmark,
+  onRemoveBookmark,
+  onJumpToBookmark,
   chapterTitle,
   editingNote,
   noteDraft,
@@ -105,6 +117,12 @@ export function ReaderToolbar({
           <ReaderToolMenuItem label="目录" onClick={() => onToolChange('toc')}>
             <BookOpen className="size-4" />
           </ReaderToolMenuItem>
+          {onAddBookmark && onRemoveBookmark && onJumpToBookmark && (
+            <ReaderToolMenuItem label="书签" onClick={() => onToolChange('bookmarks')}>
+              <Bookmark className="size-4" />
+              <span className="ml-auto tabular-nums text-xs text-muted-foreground">{bookmarks.length}</span>
+            </ReaderToolMenuItem>
+          )}
           {searchChapters && onJumpToSearchMatch && (
             <ReaderToolMenuItem label="书内搜索" onClick={() => onToolChange('search')}>
               <Search className="size-4" />
@@ -154,6 +172,25 @@ export function ReaderToolbar({
               })}
             </ul>
           )}
+        </div>
+      )}
+      {tool === 'bookmarks' && onAddBookmark && onRemoveBookmark && onJumpToBookmark && (
+        <div
+          role="dialog"
+          aria-label="书签"
+          className="absolute bottom-14 right-0 w-[min(320px,calc(100vw-2rem))] rounded-xl border border-border bg-card p-4 shadow-[0_18px_50px_rgba(32,29,23,.22)]"
+        >
+          <ReaderBookmarksPanel
+            bookmarks={bookmarks}
+            chapterCount={chapters.length}
+            chapterTitle={chapterTitle}
+            saving={savingBookmark}
+            error={bookmarkError}
+            onBack={() => onToolChange('menu')}
+            onAdd={onAddBookmark}
+            onRemove={onRemoveBookmark}
+            onJump={onJumpToBookmark}
+          />
         </div>
       )}
       {tool === 'search' && searchChapters && onJumpToSearchMatch && (
@@ -318,6 +355,12 @@ function PanelHeader({ title, onBack }: { title: string; onBack: () => void }) {
 
 interface ReaderNotesPanelProps {
   notes: DocumentNote[]
+  bookmarks?: DocumentBookmark[]
+  savingBookmark?: boolean
+  bookmarkError?: string
+  onAddBookmark?: (label: string) => void
+  onRemoveBookmark?: (bookmarkId: string) => void
+  onJumpToBookmark?: (bookmark: DocumentBookmark) => void
   chapterTitle: (chapterIndex: number) => string
   onBack: () => void
   onEditNote: (note: DocumentNote) => void
@@ -417,6 +460,105 @@ function ReaderNoteEditor({ highlight, noteDraft, onNoteDraftChange, savingNote,
           保存笔记
         </button>
       </div>
+    </>
+  )
+}
+
+interface ReaderBookmarksPanelProps {
+  bookmarks: DocumentBookmark[]
+  chapterCount: number
+  chapterTitle: (chapterIndex: number) => string
+  saving: boolean
+  error: string
+  onBack: () => void
+  onAdd: (label: string) => void
+  onRemove: (bookmarkId: string) => void
+  onJump: (bookmark: DocumentBookmark) => void
+}
+
+function ReaderBookmarksPanel({
+  bookmarks,
+  chapterCount,
+  chapterTitle,
+  saving,
+  error,
+  onBack,
+  onAdd,
+  onRemove,
+  onJump,
+}: ReaderBookmarksPanelProps) {
+  const [label, setLabel] = useState('')
+  const totalChapters = Math.max(chapterCount, 1)
+
+  const handleAdd = () => {
+    onAdd(label)
+    setLabel('')
+  }
+
+  return (
+    <>
+      <PanelHeader title={`书签 (${bookmarks.length})`} onBack={onBack} />
+      <div className="mb-3 flex gap-1.5">
+        <input
+          type="text"
+          placeholder="书签备注（可选）"
+          value={label}
+          onChange={(event) => setLabel(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !saving) {
+              event.preventDefault()
+              handleAdd()
+            }
+          }}
+          className="min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
+        />
+        <button
+          type="button"
+          className="shrink-0 cursor-pointer rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"
+          disabled={saving}
+          onClick={handleAdd}
+        >
+          {saving ? '添加中…' : '添加书签'}
+        </button>
+      </div>
+      {error !== '' && <p className="mb-2 text-xs text-destructive">{error}</p>}
+      {bookmarks.length === 0 ? (
+        <p className="text-sm text-muted-foreground">还没有书签，点击上方按钮记录当前阅读位置。</p>
+      ) : (
+        <ul className="max-h-[min(22rem,50vh)] space-y-1.5 overflow-y-auto">
+          {bookmarks.map((bookmark) => {
+            const percent = Math.min(
+              100,
+              Math.max(0, Math.round(((bookmark.chapter_index + bookmark.scroll_ratio) / totalChapters) * 100)),
+            )
+            const title = chapterTitle(bookmark.chapter_index)
+            const displayLabel = bookmark.label?.trim() || title
+            return (
+              <li key={bookmark.id} className="flex items-start gap-2 rounded-md px-1.5 py-1 hover:bg-accent/60">
+                <button
+                  type="button"
+                  aria-label={`跳到书签 ${displayLabel}`}
+                  className="min-w-0 flex-1 cursor-pointer border-0 bg-transparent p-0 text-left"
+                  onClick={() => onJump(bookmark)}
+                >
+                  <span className="block truncate text-sm font-medium text-card-foreground">{displayLabel}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {title} · {percent}%
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={`删除书签 ${displayLabel}`}
+                  className="shrink-0 cursor-pointer rounded border-0 bg-transparent px-1 py-0.5 text-xs text-destructive hover:underline"
+                  onClick={() => onRemove(bookmark.id)}
+                >
+                  删除
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </>
   )
 }

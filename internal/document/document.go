@@ -54,13 +54,14 @@ type Chapter struct {
 
 // Summary is a Document without chapter bodies, used in list views.
 type Summary struct {
-	ID           ID         `json:"id"`
-	Identifier   string     `json:"identifier,omitempty"`
-	Title        string     `json:"title"`
-	Author       string     `json:"author,omitempty"`
-	ChapterCount int        `json:"chapter_count"`
-	Progress     *Progress  `json:"progress,omitempty"`
-	LastReadAt   *time.Time `json:"last_read_at,omitempty"`
+	ID            ID         `json:"id"`
+	Identifier    string     `json:"identifier,omitempty"`
+	Title         string     `json:"title"`
+	Author        string     `json:"author,omitempty"`
+	ChapterCount  int        `json:"chapter_count"`
+	BookmarkCount int        `json:"bookmark_count,omitempty"`
+	Progress      *Progress  `json:"progress,omitempty"`
+	LastReadAt    *time.Time `json:"last_read_at,omitempty"`
 }
 
 // ImportRequest carries one uploaded file before format-specific parsing.
@@ -166,4 +167,43 @@ const NoteSourcePulse = "pulse"
 type NoteImportSummary struct {
 	Imported  int `json:"imported"`
 	Unmatched int `json:"unmatched"`
+}
+
+// MaxBookmarkLabelCharacters bounds the optional label of one bookmark.
+const MaxBookmarkLabelCharacters = 200
+
+// BookmarkInput carries one saved reading position within a Document.
+type BookmarkInput struct {
+	ChapterIndex int     `json:"chapter_index"`
+	ScrollRatio  float64 `json:"scroll_ratio"`
+	TextOffset   *int    `json:"text_offset,omitempty"`
+	Label        string  `json:"label,omitempty"`
+}
+
+// Validate checks the bookmark bounds.
+func (input BookmarkInput) Validate() error {
+	if input.ChapterIndex < 0 {
+		return &ValidationError{Field: "chapter_index", Message: "must not be negative"}
+	}
+	if input.ScrollRatio < 0 || input.ScrollRatio > 1 {
+		return &ValidationError{Field: "scroll_ratio", Message: "must be between 0 and 1"}
+	}
+	if input.TextOffset != nil && *input.TextOffset < 0 {
+		return &ValidationError{Field: "text_offset", Message: "must not be negative"}
+	}
+	if len([]rune(strings.TrimSpace(input.Label))) > MaxBookmarkLabelCharacters {
+		return &ValidationError{Field: "label", Message: "must not exceed " + strconv.Itoa(MaxBookmarkLabelCharacters) + " characters"}
+	}
+	return nil
+}
+
+// Bookmark is a saved reading position within a Document.
+type Bookmark struct {
+	ID           string    `json:"id"`
+	DocumentID   ID        `json:"document_id"`
+	ChapterIndex int       `json:"chapter_index"`
+	ScrollRatio  float64   `json:"scroll_ratio"`
+	TextOffset   *int      `json:"text_offset,omitempty"`
+	Label        string    `json:"label,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
 }

@@ -1295,6 +1295,59 @@ paths:
           $ref: "#/components/responses/Problem"
         "422":
           $ref: "#/components/responses/Problem"
+  /documents/{documentId}/bookmarks:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+    post:
+      operationId: createDocumentBookmark
+      summary: Save a bookmark at a reading position within a document
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DocumentBookmarkInput"
+      responses:
+        "201":
+          description: Created bookmark
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentBookmark"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+    get:
+      operationId: listDocumentBookmarks
+      summary: List all bookmarks of a document in reading order
+      responses:
+        "200":
+          description: Bookmarks of the document
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DocumentBookmark"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /documents/{documentId}/bookmarks/{bookmarkId}:
+    parameters:
+      - $ref: "#/components/parameters/DocumentId"
+      - name: bookmarkId
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      operationId: deleteDocumentBookmark
+      summary: Delete a bookmark from a document
+      responses:
+        "204":
+          description: Bookmark deleted
+        "404":
+          $ref: "#/components/responses/Problem"
   /documents/{documentId}/asset/{assetPath}:
     parameters:
       - $ref: "#/components/parameters/DocumentId"
@@ -2914,6 +2967,9 @@ components:
           type: string
         chapter_count:
           type: integer
+        bookmark_count:
+          type: integer
+          minimum: 0
         progress:
           $ref: "#/components/schemas/DocumentProgress"
         last_read_at:
@@ -2967,6 +3023,46 @@ components:
           description: >
             Optional 0-based UTF-16 character offset within the chapter's
             rendered text, used for reflow-safe cross-device restoration.
+    DocumentBookmarkInput:
+      type: object
+      required: [chapter_index, scroll_ratio]
+      properties:
+        chapter_index:
+          type: integer
+          minimum: 0
+        scroll_ratio:
+          type: number
+          minimum: 0
+          maximum: 1
+        text_offset:
+          type: integer
+          minimum: 0
+        label:
+          type: string
+          maxLength: 200
+    DocumentBookmark:
+      type: object
+      required: [id, document_id, chapter_index, scroll_ratio, created_at]
+      properties:
+        id:
+          type: string
+        document_id:
+          type: string
+        chapter_index:
+          type: integer
+          minimum: 0
+        scroll_ratio:
+          type: number
+          minimum: 0
+          maximum: 1
+        text_offset:
+          type: integer
+          minimum: 0
+        label:
+          type: string
+        created_at:
+          type: string
+          format: date-time
     DocumentNoteInput:
       type: object
       required: [chapter_index, highlight]

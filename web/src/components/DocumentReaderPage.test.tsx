@@ -501,6 +501,7 @@ describe('highlighting', () => {
     // Progress bar & active chapter highlight (chapter 1 at 0.5 of 3 chapters = 50%).
     const bar = screen.getByRole('progressbar', { name: '阅读进度' })
     expect(bar.getAttribute('aria-valuenow')).toBe('50')
+    expect(screen.queryByLabelText('当前阅读状态')).toBeNull()
     expect(screen.getByRole('button', { name: '第八章' }).getAttribute('aria-current')).toBe('location')
 
     // Local reading paper theme applies only to reader-scroll, not documentElement.
@@ -524,5 +525,97 @@ describe('highlighting', () => {
     fireEvent.click(screen.getByRole('button', { name: '关闭插图' }))
     expect(screen.queryByRole('dialog', { name: '架构图' })).toBeNull()
     localStorage.clear()
+  })
+
+  it('adds, jumps to, and deletes bookmarks from the reader toolbar', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/ai/tools')) return new Response('[]', { status: 200 })
+      if (url.endsWith('/notes')) return new Response('[]', { status: 200 })
+      if (url.endsWith('/bookmarks') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body))
+        return new Response(JSON.stringify({
+          id: 'bm-2',
+          document_id: 'doc-1',
+          created_at: '2026-12-21T00:00:00Z',
+          ...body,
+        }), { status: 201 })
+      }
+      if (url.endsWith('/bookmarks')) {
+        return new Response(JSON.stringify([
+          { id: 'bm-1', document_id: 'doc-1', chapter_index: 2, scroll_ratio: 0.25, label: '结尾处', created_at: '2026-12-21T00:00:00Z' },
+        ]), { status: 200 })
+      }
+      if (url.includes('/bookmarks/') && init?.method === 'DELETE') {
+        return new Response(null, { status: 204 })
+      }
+      return new Response(JSON.stringify(documentFixture), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    if (typeof Element.prototype.scrollIntoView !== 'function') {
+      Element.prototype.scrollIntoView = vi.fn()
+    }
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DocumentReaderPage documentID="doc-1" />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: '测试之书' })
+    fireEvent.click(screen.getByRole('button', { name: '阅读工具' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /书签/ }))
+
+    expect(await screen.findByText('结尾处')).toBeTruthy()
+
+    // Add a bookmark with custom label.
+    fireEvent.change(screen.getByPlaceholderText('书签备注（可选）'), { target: { value: '重点回顾' } })
+    fireEvent.click(screen.getByRole('button', { name: '添加书签' }))
+
+    expect(await screen.findByText('重点回顾')).toBeTruthy()
+
+    // Jump to existing bookmark closes toolbar and updates progress.
+    fireEvent.click(screen.getByRole('button', { name: '跳到书签 结尾处' }))
+    expect(screen.queryByRole('dialog', { name: '书签' })).toBeNull()
+
+    // Reopen and delete the newly added bookmark.
+    fireEvent.click(screen.getByRole('button', { name: '阅读工具' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /书签/ }))
+    fireEvent.click(screen.getByRole('button', { name: '删除书签 重点回顾' }))
+
+    await waitFor(() => {
+      expect(screen.queryByText('重点回顾')).toBeNull()
+    })
+  })
+
+  it('prefers initialProgress over saved progress when opened from a bookmark', async () => {
+    const rect = (top: number, height: number) => ({
+      top, height, bottom: top + height, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}),
+    })
+    const rectSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const element = this as HTMLElement
+      if (element.dataset?.testid === 'reader-scroll') return rect(0, 800)
+      if (element.dataset?.chapterIndex === '2') return rect(2000, 400)
+      return rect(0, 0)
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(documentFixture), { status: 200 }),
+    ))
+    if (typeof Element.prototype.scrollIntoView !== 'function') {
+      Element.prototype.scrollIntoView = vi.fn()
+    }
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DocumentReaderPage documentID="doc-1" initialProgress={{ chapter_index: 2, scroll_ratio: 0.25 }} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: '第九章' })
+    await act(async () => {})
+    const container = screen.getByTestId('reader-scroll') as HTMLElement
+    // chapter 2 top 2000 + 0.25*400 - 80 = 2020.
+    expect(container.scrollTop).toBe(2020)
+    rectSpy.mockRestore()
   })
 })

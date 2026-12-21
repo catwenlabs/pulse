@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { createDocumentNote, deleteDocumentNote, getDocument, listDocumentNotes, saveDocumentProgress, updateDocumentNote, type Document, type DocumentNote, type DocumentProgress } from '../api'
+import {
+  createDocumentBookmark,
+  createDocumentNote,
+  deleteDocumentBookmark,
+  deleteDocumentNote,
+  getDocument,
+  listDocumentBookmarks,
+  listDocumentNotes,
+  saveDocumentProgress,
+  updateDocumentNote,
+  type Document,
+  type DocumentBookmark,
+  type DocumentNote,
+  type DocumentProgress,
+} from '../api'
 import { highlightContentHtml, normalizePassage, type HighlightPassage } from '../lib/documentHighlights'
 import { measureTextOffsetAtY, measureTopForTextOffset } from '../lib/documentProgress'
 import { resolveDocumentAssets } from './documentAssets'
@@ -22,6 +36,7 @@ function progressKey(progress: DocumentProgress): string {
 
 interface DocumentReaderPageProps {
   documentID: string
+  initialProgress?: DocumentProgress
   chromeVisible?: boolean
   onToggleChrome?: () => void
 }
@@ -29,7 +44,7 @@ interface DocumentReaderPageProps {
 // DocumentReaderPage renders one book as continuous scrolling chapters with a
 // chapter sidebar, restoring and persisting the reading position (chapter
 // index plus the scrolled fraction within it).
-export function DocumentReaderPage({ documentID, chromeVisible = true, onToggleChrome }: DocumentReaderPageProps) {
+export function DocumentReaderPage({ documentID, initialProgress, chromeVisible = true, onToggleChrome }: DocumentReaderPageProps) {
   const documentQuery = useQuery({
     queryKey: ['documents', documentID],
     queryFn: () => getDocument(documentID),
@@ -42,23 +57,46 @@ export function DocumentReaderPage({ documentID, chromeVisible = true, onToggleC
   if (!doc) {
     return <p className="px-4 py-6 text-sm text-destructive">文档不存在</p>
   }
-  return <ReaderBody document={doc} chromeVisible={chromeVisible} onToggleChrome={onToggleChrome} />
+  return <ReaderBody document={doc} initialProgress={initialProgress} chromeVisible={chromeVisible} onToggleChrome={onToggleChrome} />
 }
 
 function ReaderBody({
   document: doc,
+  initialProgress,
   chromeVisible,
   onToggleChrome,
 }: {
   document: Document
+  initialProgress?: DocumentProgress
   chromeVisible: boolean
   onToggleChrome?: () => void
 }) {
+  const queryClient = useQueryClient()
   const containerRef = useRef<HTMLDivElement>(null)
   const notesQuery = useQuery({
     queryKey: ['documents', doc.id, 'notes'],
     queryFn: () => listDocumentNotes(doc.id),
   })
+  const bookmarksQuery = useQuery({
+    queryKey: ['documents', doc.id, 'bookmarks'],
+    queryFn: () => listDocumentBookmarks(doc.id),
+  })
+  const [createdBookmarks, setCreatedBookmarks] = useState<DocumentBookmark[]>([])
+  const [deletedBookmarkIds, setDeletedBookmarkIds] = useState<Set<string>>(() => new Set())
+  const [savingBookmark, setSavingBookmark] = useState(false)
+  const [bookmarkError, setBookmarkError] = useState('')
+  const bookmarks = useMemo(() => {
+    const fetched = Array.isArray(bookmarksQuery.data) ? bookmarksQuery.data : []
+    const seen = new Set<string>()
+    const merged: DocumentBookmark[] = []
+    for (const item of [...fetched, ...createdBookmarks]) {
+      if (deletedBookmarkIds.has(item.id) || seen.has(item.id)) continue
+      seen.add(item.id)
+      merged.push(item)
+    }
+    return merged.sort((a, b) =>
+      a.chapter_index !== b.chapter_index ? a.chapter_index - b.chapter_index : a.scroll_ratio - b.scroll_ratio)
+  }, [bookmarksQuery.data, createdBookmarks, deletedBookmarkIds])
   const [createdNotes, setCreatedNotes] = useState<DocumentNote[]>([])
   // Note edits applied on top of query data and created notes, keyed by id.
   const [noteRevisions, setNoteRevisions] = useState<Map<string, DocumentNote>>(() => new Map())
@@ -87,9 +125,10 @@ function ReaderBody({
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null)
   const [readingStatus, setReadingStatus] = useState<{ chapterIndex: number; percent: number }>(() => {
     const chapterCount = Math.max(doc.chapters.length, 1)
-    if (!doc.progress) return { chapterIndex: 0, percent: 0 }
-    const pct = Math.min(100, Math.max(0, Math.round(((doc.progress.chapter_index + doc.progress.scroll_ratio) / chapterCount) * 100)))
-    return { chapterIndex: doc.progress.chapter_index, percent: pct }
+    const start = initialProgress ?? doc.progress
+    if (!start) return { chapterIndex: 0, percent: 0 }
+    const pct = Math.min(100, Math.max(0, Math.round(((start.chapter_index + start.scroll_ratio) / chapterCount) * 100)))
+    return { chapterIndex: start.chapter_index, percent: pct }
   })
 
   const saveHighlight = async (chapterIndex: number, selection: string) => {
@@ -259,15 +298,16 @@ function ReaderBody({
     container.scrollTop += sectionRect.top + progress.scroll_ratio * sectionRect.height - anchorY
   }, [])
 
-  // Restore the saved position once on mount.
+  // Restore the initial bookmark target or saved reading position once on mount.
   useEffect(() => {
     if (restoredRef.current) return
     restoredRef.current = true
-    if (doc.progress) {
-      lastSavedRef.current = progressKey(doc.progress)
-      scrollToProgress(doc.progress)
+    const target = initialProgress ?? doc.progress
+    if (target) {
+      lastSavedRef.current = progressKey(target)
+      scrollToProgress(target)
     }
-  }, [doc.progress, scrollToProgress])
+  }, [doc.progress, initialProgress, scrollToProgress])
 
   const currentProgress = useCallback((): DocumentProgress => {
     const container = containerRef.current
@@ -429,7 +469,50 @@ function ReaderBody({
     return map
   }, [chapters, doc.id, highlightsByChapter])
 
-  const currentChapterTitle = chapters[readingStatus.chapterIndex]?.title || `第 ${readingStatus.chapterIndex + 1} 章`
+  const addBookmark = useCallback(async (customLabel: string) => {
+    setSavingBookmark(true)
+    setBookmarkError('')
+    try {
+      const progress = currentProgress()
+      const trimmed = customLabel.trim()
+      const label = trimmed !== '' ? trimmed : (chapters[progress.chapter_index]?.title || `第 ${progress.chapter_index + 1} 章`)
+      const created = await createDocumentBookmark(doc.id, {
+        chapter_index: progress.chapter_index,
+        scroll_ratio: progress.scroll_ratio,
+        ...(progress.text_offset !== undefined ? { text_offset: progress.text_offset } : {}),
+        label,
+      })
+      setCreatedBookmarks((current) => [...current, created])
+      void queryClient.invalidateQueries({ queryKey: ['documents'] })
+    } catch (cause) {
+      setBookmarkError(cause instanceof Error ? cause.message : '添加书签失败')
+    } finally {
+      setSavingBookmark(false)
+    }
+  }, [chapters, currentProgress, doc.id, queryClient])
+
+  const removeBookmark = useCallback(async (bookmarkId: string) => {
+    setBookmarkError('')
+    try {
+      await deleteDocumentBookmark(doc.id, bookmarkId)
+      setDeletedBookmarkIds((current) => new Set(current).add(bookmarkId))
+      void queryClient.invalidateQueries({ queryKey: ['documents'] })
+    } catch (cause) {
+      setBookmarkError(cause instanceof Error ? cause.message : '删除书签失败')
+    }
+  }, [doc.id, queryClient])
+
+  const jumpToBookmark = useCallback((bookmark: DocumentBookmark) => {
+    scrollToProgress({
+      chapter_index: bookmark.chapter_index,
+      scroll_ratio: bookmark.scroll_ratio,
+      ...(bookmark.text_offset !== undefined ? { text_offset: bookmark.text_offset } : {}),
+    })
+    const chapterCount = Math.max(doc.chapters.length, 1)
+    const percent = Math.min(100, Math.max(0, Math.round(((bookmark.chapter_index + bookmark.scroll_ratio) / chapterCount) * 100)))
+    setReadingStatus({ chapterIndex: bookmark.chapter_index, percent })
+    setTool(null)
+  }, [doc.chapters.length, scrollToProgress])
 
   return (
     <div
@@ -557,13 +640,6 @@ function ReaderBody({
           ))}
         </div>
       </main>
-      <div
-        aria-label="当前阅读状态"
-        className={`pointer-events-none fixed bottom-2.5 left-4 z-20 flex max-w-[65vw] items-center gap-2 rounded-full bg-background/80 px-2.5 py-1 text-[11px] text-muted-foreground backdrop-blur-xs transition-opacity duration-200 max-md:bottom-[calc(4.75rem+min(env(safe-area-inset-bottom),12px))] ${chromeVisible ? 'opacity-100' : 'opacity-65'}`}
-      >
-        <span className="truncate">{currentChapterTitle}</span>
-        <span className="shrink-0 tabular-nums">{readingStatus.percent}%</span>
-      </div>
       {lightboxImage && (
         <ImageLightbox
           src={lightboxImage.src}
@@ -593,6 +669,12 @@ function ReaderBody({
         onToolChange={setTool}
         typographyControls={typographyControls}
         notes={notes}
+        bookmarks={bookmarks}
+        savingBookmark={savingBookmark}
+        bookmarkError={bookmarkError}
+        onAddBookmark={(label) => { void addBookmark(label) }}
+        onRemoveBookmark={(bookmarkId) => { void removeBookmark(bookmarkId) }}
+        onJumpToBookmark={jumpToBookmark}
         chapterTitle={(index) => chapters[index]?.title || `第 ${index + 1} 章`}
         editingNote={editingNote}
         noteDraft={noteDraft}

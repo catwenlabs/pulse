@@ -363,7 +363,19 @@ export function App() {
   )
 }
 
-export function AppContent({ view, sourceID: selectedSourceID, storyID = '', documentID = '' }: { view: View; sourceID: string; storyID?: string; documentID?: string }) {
+export function AppContent({
+  view,
+  sourceID: selectedSourceID,
+  storyID = '',
+  documentID = '',
+  initialDocumentProgress,
+}: {
+  view: View
+  sourceID: string
+  storyID?: string
+  documentID?: string
+  initialDocumentProgress?: api.DocumentProgress
+}) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const theme = useTheme()
@@ -1307,10 +1319,25 @@ export function AppContent({ view, sourceID: selectedSourceID, storyID = '', doc
             )}
           </div>
         ) : activeView === 'documents' ? (
-          <DocumentsPage onOpenDocument={(id) => { void navigate({ to: '/documents/$documentID', params: { documentID: id } }) }} />
+          <DocumentsPage
+            onOpenDocument={(id, progress) => {
+              void navigate({
+                to: '/documents/$documentID',
+                params: { documentID: id },
+                search: progress
+                  ? {
+                      chapter: progress.chapter_index,
+                      ratio: progress.scroll_ratio,
+                      ...(progress.text_offset !== undefined ? { offset: progress.text_offset } : {}),
+                    }
+                  : {},
+              })
+            }}
+          />
         ) : activeView === 'document-reader' ? (
           <DocumentReaderPage
             documentID={documentID}
+            initialProgress={initialDocumentProgress}
             chromeVisible={showDocumentChrome}
             onToggleChrome={isDocumentReaderMobile ? () => setDocumentChromeVisible((visible) => !visible) : undefined}
           />

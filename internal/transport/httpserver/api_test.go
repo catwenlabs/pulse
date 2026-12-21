@@ -55,6 +55,9 @@ type fakeBackend struct {
 	listAllDocumentNotes       func(context.Context, string) ([]document.Note, error)
 	listUnmatchedDocumentNotes func(context.Context) ([]document.Note, error)
 	linkDocumentNote           func(context.Context, string, document.ID) error
+	createDocumentBookmark     func(context.Context, document.ID, document.BookmarkInput) (document.Bookmark, error)
+	listDocumentBookmarks      func(context.Context, document.ID) ([]document.Bookmark, error)
+	deleteDocumentBookmark     func(context.Context, document.ID, string) error
 	listSourceEntries          func(context.Context, source.ID, entry.Query) ([]story.SourceEntry, error)
 	listSourceEntryPage        func(context.Context, source.ID, entry.Query) (story.SourceEntryPage, error)
 	getEntry                   func(context.Context, entry.ID) (entry.Entry, error)
@@ -251,6 +254,18 @@ func (fake fakeBackend) ListUnmatchedDocumentNotes(ctx context.Context) ([]docum
 
 func (fake fakeBackend) LinkDocumentNote(ctx context.Context, noteID string, id document.ID) error {
 	return fake.linkDocumentNote(ctx, noteID, id)
+}
+
+func (fake fakeBackend) CreateDocumentBookmark(ctx context.Context, id document.ID, input document.BookmarkInput) (document.Bookmark, error) {
+	return fake.createDocumentBookmark(ctx, id, input)
+}
+
+func (fake fakeBackend) ListDocumentBookmarks(ctx context.Context, id document.ID) ([]document.Bookmark, error) {
+	return fake.listDocumentBookmarks(ctx, id)
+}
+
+func (fake fakeBackend) DeleteDocumentBookmark(ctx context.Context, id document.ID, bookmarkID string) error {
+	return fake.deleteDocumentBookmark(ctx, id, bookmarkID)
 }
 
 func (fake fakeBackend) ListSourceEntries(ctx context.Context, sourceID source.ID, query entry.Query) ([]story.SourceEntry, error) {
@@ -1423,6 +1438,15 @@ func completeFakeBackend() fakeBackend {
 		listDocumentNotes: func(context.Context, document.ID) ([]document.Note, error) {
 			return nil, document.ErrNotFound
 		},
+		createDocumentBookmark: func(context.Context, document.ID, document.BookmarkInput) (document.Bookmark, error) {
+			return document.Bookmark{}, errors.New("unexpected CreateDocumentBookmark")
+		},
+		listDocumentBookmarks: func(context.Context, document.ID) ([]document.Bookmark, error) {
+			return nil, document.ErrNotFound
+		},
+		deleteDocumentBookmark: func(context.Context, document.ID, string) error {
+			return errors.New("unexpected DeleteDocumentBookmark")
+		},
 		getEntry: func(context.Context, entry.ID) (entry.Entry, error) {
 			return entry.Entry{}, entry.ErrNotFound
 		},
@@ -1634,6 +1658,73 @@ func TestSaveDocumentProgressRejectsNegativeTextOffset(t *testing.T) {
 
 	if response.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, body = %s, want 422", response.Code, response.Body.String())
+	}
+}
+
+func TestDocumentBookmarksEndpoints(t *testing.T) {
+	backend := completeFakeBackend()
+	offset := 64
+	backend.createDocumentBookmark = func(_ context.Context, id document.ID, input document.BookmarkInput) (document.Bookmark, error) {
+		if id != "doc-1" || input.ChapterIndex != 2 || input.ScrollRatio != 0.35 || input.Label != "精彩段落" {
+			t.Errorf("unexpected bookmark input: id=%q input=%+v", id, input)
+		}
+		if input.TextOffset == nil || *input.TextOffset != offset {
+			t.Errorf("TextOffset = %v, want %d", input.TextOffset, offset)
+		}
+		return document.Bookmark{
+			ID:           "bm-1",
+			DocumentID:   id,
+			ChapterIndex: input.ChapterIndex,
+			ScrollRatio:  input.ScrollRatio,
+			TextOffset:   input.TextOffset,
+			Label:        input.Label,
+		}, nil
+	}
+	backend.listDocumentBookmarks = func(_ context.Context, id document.ID) ([]document.Bookmark, error) {
+		if id != "doc-1" {
+			t.Errorf("ID = %q, want doc-1", id)
+		}
+		return []document.Bookmark{{ID: "bm-1", DocumentID: id, ChapterIndex: 2, ScrollRatio: 0.35, Label: "精彩段落"}}, nil
+	}
+	backend.deleteDocumentBookmark = func(_ context.Context, id document.ID, bookmarkID string) error {
+		if id != "doc-1" || bookmarkID != "bm-1" {
+			t.Errorf("DeleteDocumentBookmark(%q, %q), want (doc-1, bm-1)", id, bookmarkID)
+		}
+		return nil
+	}
+
+	handler := NewHandler(backend)
+
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/documents/doc-1/bookmarks",
+		bytes.NewBufferString(`{"chapter_index":2,"scroll_ratio":0.35,"text_offset":64,"label":"精彩段落"}`))
+	createReq.Header.Set("Content-Type", "application/json")
+	createResp := httptest.NewRecorder()
+	handler.ServeHTTP(createResp, createReq)
+	if createResp.Code != http.StatusCreated {
+		t.Fatalf("POST status = %d, body = %s, want 201", createResp.Code, createResp.Body.String())
+	}
+
+	invalidReq := httptest.NewRequest(http.MethodPost, "/api/v1/documents/doc-1/bookmarks",
+		bytes.NewBufferString(`{"chapter_index":0,"scroll_ratio":1.5}`))
+	invalidReq.Header.Set("Content-Type", "application/json")
+	invalidResp := httptest.NewRecorder()
+	handler.ServeHTTP(invalidResp, invalidReq)
+	if invalidResp.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid POST status = %d, body = %s, want 422", invalidResp.Code, invalidResp.Body.String())
+	}
+
+	listReq := httptest.NewRequest(http.MethodGet, "/api/v1/documents/doc-1/bookmarks", nil)
+	listResp := httptest.NewRecorder()
+	handler.ServeHTTP(listResp, listReq)
+	if listResp.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, body = %s, want 200", listResp.Code, listResp.Body.String())
+	}
+
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/v1/documents/doc-1/bookmarks/bm-1", nil)
+	delResp := httptest.NewRecorder()
+	handler.ServeHTTP(delResp, delReq)
+	if delResp.Code != http.StatusNoContent {
+		t.Fatalf("DELETE status = %d, body = %s, want 204", delResp.Code, delResp.Body.String())
 	}
 }
 

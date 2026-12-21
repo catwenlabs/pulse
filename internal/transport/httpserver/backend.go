@@ -441,6 +441,9 @@ type documentRepository interface {
 	ListUnmatchedNotes(context.Context) ([]document.Note, error)
 	ListAllNotes(context.Context, string) ([]document.Note, error)
 	LinkNote(context.Context, string, document.ID) error
+	CreateBookmark(context.Context, document.ID, document.BookmarkInput) (document.Bookmark, error)
+	ListBookmarks(context.Context, document.ID) ([]document.Bookmark, error)
+	DeleteBookmark(context.Context, document.ID, string) error
 }
 
 // WithDocuments attaches the document store to a backend constructed by one
@@ -555,6 +558,27 @@ func (service *backend) LinkDocumentNote(ctx context.Context, noteID string, id 
 		return document.ErrUnavailable
 	}
 	return service.documents.LinkNote(ctx, noteID, id)
+}
+
+func (service *backend) CreateDocumentBookmark(ctx context.Context, id document.ID, input document.BookmarkInput) (document.Bookmark, error) {
+	if service.documents == nil {
+		return document.Bookmark{}, document.ErrUnavailable
+	}
+	return service.documents.CreateBookmark(ctx, id, input)
+}
+
+func (service *backend) ListDocumentBookmarks(ctx context.Context, id document.ID) ([]document.Bookmark, error) {
+	if service.documents == nil {
+		return nil, document.ErrUnavailable
+	}
+	return service.documents.ListBookmarks(ctx, id)
+}
+
+func (service *backend) DeleteDocumentBookmark(ctx context.Context, id document.ID, bookmarkID string) error {
+	if service.documents == nil {
+		return document.ErrUnavailable
+	}
+	return service.documents.DeleteBookmark(ctx, id, bookmarkID)
 }
 
 func (service *backend) ListChatTools(ctx context.Context) ([]aichat.SelectionTool, error) {

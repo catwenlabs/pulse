@@ -1020,6 +1020,7 @@ export interface DocumentSummary {
   title: string
   author?: string
   chapter_count: number
+  bookmark_count?: number
   progress?: DocumentProgress
   last_read_at?: string
 }
@@ -1034,6 +1035,23 @@ export interface DocumentProgress {
   chapter_index: number
   scroll_ratio: number
   text_offset?: number
+}
+
+export interface DocumentBookmarkInput {
+  chapter_index: number
+  scroll_ratio: number
+  text_offset?: number
+  label?: string
+}
+
+export interface DocumentBookmark {
+  id: string
+  document_id: string
+  chapter_index: number
+  scroll_ratio: number
+  text_offset?: number
+  label?: string
+  created_at: string
 }
 
 export interface Document {
@@ -1164,6 +1182,22 @@ export function saveDocumentProgress(
     body: JSON.stringify(progress),
     ...(options?.keepalive ? { keepalive: true } : {}),
   })
+}
+
+export function listDocumentBookmarks(id: string): Promise<DocumentBookmark[]> {
+  return requestList<DocumentBookmark>(`/api/v1/documents/${id}/bookmarks`)
+}
+
+export function createDocumentBookmark(id: string, input: DocumentBookmarkInput): Promise<DocumentBookmark> {
+  return request<DocumentBookmark>(`/api/v1/documents/${id}/bookmarks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteDocumentBookmark(documentId: string, bookmarkId: string): Promise<void> {
+  return request<void>(`/api/v1/documents/${documentId}/bookmarks/${bookmarkId}`, { method: 'DELETE' })
 }
 
 export function createDocumentNote(id: string, input: DocumentNoteInput): Promise<DocumentNote> {
