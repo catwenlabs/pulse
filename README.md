@@ -6,7 +6,7 @@
 
 把 RSS、API、网页、Webhook 和本地文件汇聚成一个可搜索、可自动整理的个人阅读中枢。
 
-[![CI](https://github.com/catwenlabs/pulse/actions/workflows/ci.yml/badge.svg)](https://github.com/catwenlabs/pulse/actions/workflows/ci.yml)
+[![CI](https://github.com/catwenlabs/Pulse/actions/workflows/ci.yml/badge.svg)](https://github.com/catwenlabs/Pulse/actions/workflows/ci.yml)
 [![GHCR](https://img.shields.io/badge/GHCR-pulse-2496ED?logo=docker&logoColor=white)](https://github.com/users/catwenlabs/packages/container/package/pulse)
 ![Go](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
@@ -36,8 +36,8 @@ Pulse 是面向单用户、本机或局域网部署的信息阅读中枢。它�
 ## Quick Start
 
 ```sh
-git clone https://github.com/catwenlabs/pulse.git
-cd pulse
+git clone https://github.com/catwenlabs/Pulse.git
+cd Pulse
 cp .env.example .env
 # 编辑 .env，至少设置 PULSE_MASTER_KEY；需要 AI 时再设置 PULSE_AI_*。
 docker compose up -d
