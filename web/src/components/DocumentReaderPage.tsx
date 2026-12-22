@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 
 import {
   createDocumentBookmark,
@@ -29,6 +30,15 @@ const PROGRESS_SAVE_DELAY_MS = 1200
 // Progress is recorded from an anchor line this many pixels below the
 // scrollport top — roughly the first line of readable text.
 const READING_ANCHOR_OFFSET_PX = 80
+const SIDEBAR_STORAGE_KEY = 'pulse.reader-sidebar'
+
+function loadSidebarOpen(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) !== 'closed'
+  } catch {
+    return true
+  }
+}
 
 function progressKey(progress: DocumentProgress): string {
   return `${progress.chapter_index}:${progress.text_offset ?? ''}:${progress.scroll_ratio.toFixed(3)}`
@@ -212,7 +222,15 @@ function ReaderBody({
   const lastSavedRef = useRef('')
   const dirtyRef = useRef(false)
   const pendingTypographyAnchorRef = useRef<DocumentProgress | null>(null)
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => loadSidebarOpen())
+  const updateSidebarOpen = useCallback((open: boolean) => {
+    setSidebarOpen(open)
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, open ? 'open' : 'closed')
+    } catch {
+      // Persistence is best-effort.
+    }
+  }, [])
   const toolOpenOnPointerDownRef = useRef(false)
   const rawTypographyControls = useReaderTypography()
   const contentStyle = useMemo(
@@ -534,43 +552,63 @@ function ReaderBody({
           style={{ width: `${readingStatus.percent}%` }}
         />
       </div>
-      <aside
-        className={`sticky top-0 h-full shrink-0 overflow-y-auto max-md:hidden ${sidebarOpen ? 'w-56 border-r border-border p-3' : 'w-0 overflow-hidden border-r-0 p-0'}`}
-      >
-        <p className="mb-2 truncate px-2 text-sm font-semibold">{doc.title}</p>
-        <ul className="space-y-0.5">
-          {chapters.map((chapter) => {
-            const isCurrent = readingStatus.chapterIndex === chapter.index
-            return (
-              <li key={chapter.index}>
-                <button
-                  type="button"
-                  aria-current={isCurrent ? 'location' : undefined}
-                  className={`w-full truncate rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
-                    isCurrent ? 'bg-primary/10 font-medium text-primary' : 'hover:bg-accent'
-                  }`}
-                  onClick={() => scrollToChapter(chapter.index)}
-                >
-                  {chapter.title || `第 ${chapter.index + 1} 章`}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      </aside>
+      {sidebarOpen ? (
+        <aside
+          aria-label="目录"
+          className="sticky top-0 h-full w-56 shrink-0 overflow-y-auto border-r border-border p-3 max-md:hidden"
+        >
+          <div className="mb-2 flex items-center justify-between gap-1 px-2">
+            <p className="min-w-0 truncate text-sm font-semibold">{doc.title}</p>
+            <button
+              type="button"
+              aria-label="关闭目录"
+              title="关闭目录"
+              className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              onClick={() => updateSidebarOpen(false)}
+            >
+              <PanelLeftClose className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+          <ul className="space-y-0.5">
+            {chapters.map((chapter) => {
+              const isCurrent = readingStatus.chapterIndex === chapter.index
+              return (
+                <li key={chapter.index}>
+                  <button
+                    type="button"
+                    aria-current={isCurrent ? 'location' : undefined}
+                    className={`w-full cursor-pointer truncate rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
+                      isCurrent ? 'bg-primary/10 font-medium text-primary' : 'hover:bg-accent'
+                    }`}
+                    onClick={() => scrollToChapter(chapter.index)}
+                  >
+                    {chapter.title || `第 ${chapter.index + 1} 章`}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </aside>
+      ) : (
+        <div className="sticky top-3 z-20 w-0 shrink-0 self-start overflow-visible max-md:hidden">
+          <button
+            type="button"
+            aria-label="打开目录"
+            title="打开目录"
+            className="ml-3 flex w-max cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card/90 px-2.5 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-accent hover:text-foreground"
+            onClick={() => updateSidebarOpen(true)}
+          >
+            <PanelLeftOpen className="size-4" aria-hidden="true" />
+            <span>目录</span>
+          </button>
+        </div>
+      )}
       <main
         className="min-w-0 flex-1 px-4 py-6 max-md:pt-[max(1.5rem,env(safe-area-inset-top))] max-md:pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-8"
         onPointerDownCapture={() => { toolOpenOnPointerDownRef.current = tool !== null }}
         onClick={handleReaderClick}
       >
         <div className="mx-auto max-w-[720px]">
-          <button
-            type="button"
-            className="mb-3 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground max-md:hidden"
-            onClick={() => setSidebarOpen((open) => !open)}
-          >
-            目录
-          </button>
           <h1 className="mb-1 text-2xl font-semibold">{doc.title}</h1>
           {doc.author && <p className="mb-6 text-sm text-muted-foreground">{doc.author}</p>}
           <a

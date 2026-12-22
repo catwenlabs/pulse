@@ -32,6 +32,7 @@ function renderPage(fixture: unknown = documentFixture) {
 }
 
 afterEach(() => {
+  localStorage.clear()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -46,6 +47,30 @@ describe('DocumentReaderPage', () => {
 
     const headings = screen.getAllByRole('button', { name: /第[一八九]章/ })
     expect(headings).toHaveLength(3)
+  })
+
+  it('closes and reopens the chapter sidebar and persists the preference', async () => {
+    renderPage()
+
+    await screen.findByRole('heading', { name: '测试之书' })
+    expect(screen.getByRole('complementary', { name: '目录' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭目录' }))
+    expect(screen.queryByRole('complementary', { name: '目录' })).toBeNull()
+    expect(localStorage.getItem('pulse.reader-sidebar')).toBe('closed')
+
+    fireEvent.click(screen.getByRole('button', { name: '打开目录' }))
+    expect(screen.getByRole('complementary', { name: '目录' })).toBeTruthy()
+    expect(localStorage.getItem('pulse.reader-sidebar')).toBe('open')
+  })
+
+  it('starts with the chapter sidebar closed when persisted as closed', async () => {
+    localStorage.setItem('pulse.reader-sidebar', 'closed')
+    renderPage()
+
+    await screen.findByRole('heading', { name: '测试之书' })
+    expect(screen.queryByRole('complementary', { name: '目录' })).toBeNull()
+    expect(screen.getByRole('button', { name: '打开目录' })).toBeTruthy()
   })
 
   it('links to the original file download', async () => {
