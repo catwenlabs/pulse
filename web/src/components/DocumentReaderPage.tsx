@@ -16,6 +16,7 @@ import {
   type DocumentBookmark,
   type DocumentNote,
   type DocumentProgress,
+  type DocumentSummary,
 } from '../api'
 import { highlightContentHtml, normalizePassage, type HighlightPassage } from '../lib/documentHighlights'
 import { measureTextOffsetAtY, measureTopForTextOffset } from '../lib/documentProgress'
@@ -67,7 +68,7 @@ export function DocumentReaderPage({ documentID, initialProgress, chromeVisible 
   if (!doc) {
     return <p className="px-4 py-6 text-sm text-destructive">文档不存在</p>
   }
-  return <ReaderBody document={doc} initialProgress={initialProgress} chromeVisible={chromeVisible} onToggleChrome={onToggleChrome} />
+  return <ReaderBody key={doc.id} document={doc} initialProgress={initialProgress} chromeVisible={chromeVisible} onToggleChrome={onToggleChrome} />
 }
 
 function ReaderBody({
@@ -217,9 +218,10 @@ function ReaderBody({
     }
   }
   const sectionRefs = useRef(new Map<number, HTMLElement>())
-  const restoredRef = useRef(false)
+  const restoredKeyRef = useRef<string | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastSavedRef = useRef('')
+  const latestProgressRef = useRef<DocumentProgress | null>(initialProgress ?? doc.progress ?? null)
   const dirtyRef = useRef(false)
   const pendingTypographyAnchorRef = useRef<DocumentProgress | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => loadSidebarOpen())
@@ -316,16 +318,27 @@ function ReaderBody({
     container.scrollTop += sectionRect.top + progress.scroll_ratio * sectionRect.height - anchorY
   }, [])
 
-  // Restore the initial bookmark target or saved reading position once on mount.
+  // Restore the initial bookmark target or saved reading position on mount,
+  // and also when a background refetch delivers fresher progress before the
+  // user has started scrolling.
   useEffect(() => {
-    if (restoredRef.current) return
-    restoredRef.current = true
+    if (dirtyRef.current) return
     const target = initialProgress ?? doc.progress
-    if (target) {
-      lastSavedRef.current = progressKey(target)
-      scrollToProgress(target)
-    }
-  }, [doc.progress, initialProgress, scrollToProgress])
+    if (!target) return
+    const key = progressKey(target)
+    if (key === restoredKeyRef.current) return
+    restoredKeyRef.current = key
+    lastSavedRef.current = key
+    latestProgressRef.current = target
+    scrollToProgress(target)
+    const chapterCount = Math.max(doc.chapters.length, 1)
+    const percent = Math.min(100, Math.max(0, Math.round(((target.chapter_index + target.scroll_ratio) / chapterCount) * 100)))
+    setReadingStatus((prev) =>
+      prev.chapterIndex === target.chapter_index && prev.percent === percent
+        ? prev
+        : { chapterIndex: target.chapter_index, percent },
+    )
+  }, [doc.chapters.length, doc.progress, initialProgress, scrollToProgress])
 
   const currentProgress = useCallback((): DocumentProgress => {
     const container = containerRef.current
@@ -399,18 +412,33 @@ function ReaderBody({
   }, [doc.chapters.length])
 
   const saveProgressNow = useCallback((options?: { keepalive?: boolean }) => {
-    if (!containerRef.current) return
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current)
       saveTimerRef.current = null
     }
+    const progress =
+      containerRef.current && sectionRefs.current.size > 0
+        ? currentProgress()
+        : latestProgressRef.current
+    if (!progress) return
+    latestProgressRef.current = progress
     dirtyRef.current = false
-    const progress = currentProgress()
     const key = progressKey(progress)
     if (key === lastSavedRef.current) return
     lastSavedRef.current = key
+    queryClient.setQueryData<Document>(['documents', doc.id], (current) =>
+      current ? { ...current, progress } : current,
+    )
+    queryClient.setQueriesData<DocumentSummary[]>(
+      {
+        queryKey: ['documents'],
+        predicate: (query) => query.queryKey.length === 2 && Array.isArray(query.state.data),
+      },
+      (current) =>
+        current?.map((item) => (item.id === doc.id ? { ...item, progress } : item)),
+    )
     void saveDocumentProgress(doc.id, progress, options).catch(() => undefined)
-  }, [currentProgress, doc.id])
+  }, [currentProgress, doc.id, queryClient])
 
   const scheduleSave = useCallback(() => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
@@ -424,6 +452,7 @@ function ReaderBody({
     const container = containerRef.current
     if (!container) return
     const onScroll = () => {
+      latestProgressRef.current = currentProgress()
       dirtyRef.current = true
       setActiveHighlight(null)
       updateReadingStatus()
@@ -450,7 +479,7 @@ function ReaderBody({
         saveTimerRef.current = null
       }
     }
-  }, [scheduleSave, saveProgressNow, updateReadingStatus])
+  }, [currentProgress, scheduleSave, saveProgressNow, updateReadingStatus])
 
   const chapters = useMemo(() => doc.chapters, [doc.chapters])
   const highlightsByChapter = useMemo(() => {

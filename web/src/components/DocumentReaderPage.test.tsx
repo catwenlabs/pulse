@@ -643,4 +643,136 @@ describe('highlighting', () => {
     expect(container.scrollTop).toBe(2020)
     rectSpy.mockRestore()
   })
+
+  it('flushes latest progress on unmount before debounce expires and restores it when reopened from cache', async () => {
+    const docWithoutProgress = {
+      ...documentFixture,
+      progress: undefined,
+    }
+    const rect = (top: number, height: number) => ({
+      top, height, bottom: top + height, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}),
+    })
+    let chapterOneTop = -120
+    const rectSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const element = this as HTMLElement
+      if (element.dataset?.testid === 'reader-scroll') return rect(0, 800)
+      if (element.dataset?.chapterIndex === '0') return rect(-600, 400)
+      if (element.dataset?.chapterIndex === '1') return rect(chapterOneTop, 400)
+      if (element.dataset?.chapterIndex === '2') return rect(chapterOneTop + 500, 400)
+      return rect(0, 0)
+    })
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/progress') && init?.method === 'PUT') {
+        return new Response(null, { status: 204 })
+      }
+      if (url.includes('/ai/tools') || url.endsWith('/notes') || url.endsWith('/bookmarks')) {
+        return new Response('[]', { status: 200 })
+      }
+      return new Response(JSON.stringify(docWithoutProgress), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    if (typeof Element.prototype.scrollIntoView !== 'function') {
+      Element.prototype.scrollIntoView = vi.fn()
+    }
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+    })
+    queryClient.setQueryData(['documents', ''], [
+      { id: 'doc-1', title: '测试之书', author: '作者', chapter_count: 3 },
+    ])
+
+    const firstRender = render(
+      <QueryClientProvider client={queryClient}>
+        <DocumentReaderPage documentID="doc-1" />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: '第八章' })
+    // User scrolls to chapter 1 (anchorY=80, chapter 1 top=-120, height=400 → ratio 0.5)
+    // and leaves immediately before the 1200ms debounce fires.
+    fireEvent.scroll(screen.getByTestId('reader-scroll'))
+    firstRender.unmount()
+
+    const progressCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/progress'))
+    expect(progressCall).toBeTruthy()
+    expect(progressCall?.[1]?.method).toBe('PUT')
+    expect(progressCall?.[1]?.keepalive).toBe(true)
+    expect(JSON.parse(String(progressCall?.[1]?.body))).toEqual({
+      chapter_index: 1,
+      scroll_ratio: 0.5,
+    })
+
+    // The documents list cache also reflects the saved progress immediately.
+    const cachedList = queryClient.getQueryData<Array<{ id: string; progress?: { chapter_index: number; scroll_ratio: number } }>>(['documents', ''])
+    expect(cachedList?.[0]?.progress).toEqual({ chapter_index: 1, scroll_ratio: 0.5 })
+
+    // Reopening the same document within staleTime restores the saved position
+    // instead of resetting to the top from stale cached data.
+    chapterOneTop = 1000
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DocumentReaderPage documentID="doc-1" />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: '第八章' })
+    await act(async () => {})
+    const reopenedContainer = screen.getByTestId('reader-scroll') as HTMLElement
+    // chapter 1 top 1000 + 0.5*400 - 80 = 1120.
+    expect(reopenedContainer.scrollTop).toBe(1120)
+    rectSpy.mockRestore()
+  })
+
+  it('restores progress delivered by a background refetch when cached document had none', async () => {
+    const rect = (top: number, height: number) => ({
+      top, height, bottom: top + height, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}),
+    })
+    const rectSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const element = this as HTMLElement
+      if (element.dataset?.testid === 'reader-scroll') return rect(0, 800)
+      if (element.dataset?.chapterIndex === '1') return rect(1000, 400)
+      return rect(0, 0)
+    })
+    let resolveFetch!: (response: Response) => void
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/ai/tools') || url.endsWith('/notes') || url.endsWith('/bookmarks')) {
+        return Promise.resolve(new Response('[]', { status: 200 }))
+      }
+      return new Promise<Response>((resolve) => {
+        resolveFetch = resolve
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    if (typeof Element.prototype.scrollIntoView !== 'function') {
+      Element.prototype.scrollIntoView = vi.fn()
+    }
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 0 } },
+    })
+    // Seed stale cache with no progress.
+    queryClient.setQueryData(['documents', 'doc-1'], {
+      ...documentFixture,
+      progress: undefined,
+    })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DocumentReaderPage documentID="doc-1" />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('heading', { name: '第八章' })
+    const container = screen.getByTestId('reader-scroll') as HTMLElement
+    expect(container.scrollTop).toBe(0)
+
+    await act(async () => {
+      resolveFetch(new Response(JSON.stringify(documentFixture), { status: 200 }))
+    })
+    await waitFor(() => {
+      expect(container.scrollTop).toBe(1120)
+    })
+    rectSpy.mockRestore()
+  })
 })
